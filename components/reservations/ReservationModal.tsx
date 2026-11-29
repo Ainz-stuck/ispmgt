@@ -344,6 +344,8 @@ export function ReservationModal() {
           : "Review reservation summary and submit for approval"
       }
       maxWidth="3xl"
+      error={submittedCode ? null : formError}
+      onDismissError={() => setFormError(null)}
       footer={
         submittedCode ? (
           <div className="flex items-center justify-between w-full">
@@ -362,17 +364,7 @@ export function ReservationModal() {
             </Button>
           </div>
         ) : (
-          <div className="space-y-3 w-full">
-            {formError && (
-              <div
-                role="alert"
-                className="p-3 bg-rose-50 dark:bg-rose-950/60 border border-rose-200 dark:border-rose-800 text-rose-800 dark:text-rose-200 rounded-xl text-xs flex items-start gap-2 text-left"
-              >
-                <WarningCircle size={16} weight="fill" className="shrink-0 text-rose-600 mt-0.5" />
-                <span>{formError}</span>
-              </div>
-            )}
-            <div className="flex flex-col-reverse sm:flex-row items-stretch sm:items-center justify-between gap-3 w-full">
+          <div className="flex flex-col-reverse sm:flex-row items-stretch sm:items-center justify-between gap-3 w-full">
             <div>
               {currentStep > 1 && (
                 <Button
@@ -460,7 +452,6 @@ export function ReservationModal() {
                     : "Submit Reservation Request"}
                 </Button>
               )}
-            </div>
             </div>
           </div>
         )

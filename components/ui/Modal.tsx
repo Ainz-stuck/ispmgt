@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useEffect } from "react";
-import { X } from "@phosphor-icons/react";
+import { WarningCircle, X } from "@phosphor-icons/react";
 
 interface ModalProps {
   isOpen: boolean;
@@ -11,6 +11,8 @@ interface ModalProps {
   children: React.ReactNode;
   maxWidth?: "sm" | "md" | "lg" | "xl" | "2xl" | "3xl" | "4xl";
   footer?: React.ReactNode;
+  error?: string | null;
+  onDismissError?: () => void;
 }
 
 export function Modal({
@@ -21,6 +23,8 @@ export function Modal({
   children,
   maxWidth = "2xl",
   footer,
+  error,
+  onDismissError,
 }: ModalProps) {
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
@@ -99,10 +103,35 @@ export function Modal({
         {/* Scrollable Body */}
         <div className="px-4 sm:px-6 py-4 sm:py-5 overflow-y-auto flex-1">{children}</div>
 
-        {/* Optional Footer */}
-        {footer && (
-          <div className="px-4 sm:px-6 py-3 sm:py-4 pb-[calc(0.75rem+env(safe-area-inset-bottom,0px))] sm:pb-4 bg-zinc-50/90 dark:bg-zinc-900/90 border-t border-zinc-100 dark:border-zinc-800 shrink-0 flex flex-col-reverse sm:flex-row items-stretch sm:items-center justify-end gap-2 sm:gap-3">
-            {footer}
+        {/* Optional Footer & Pinned Error */}
+        {(footer || error) && (
+          <div className="px-4 sm:px-6 py-3 sm:py-4 pb-[calc(0.75rem+env(safe-area-inset-bottom,0px))] sm:pb-4 bg-zinc-50/90 dark:bg-zinc-900/90 border-t border-zinc-100 dark:border-zinc-800 shrink-0 flex flex-col gap-3">
+            {error && (
+              <div
+                role="alert"
+                className="p-3 bg-rose-50 dark:bg-rose-950/60 border border-rose-200 dark:border-rose-800 text-rose-800 dark:text-rose-200 rounded-xl text-xs flex items-start justify-between gap-2 text-left"
+              >
+                <div className="flex items-start gap-2">
+                  <WarningCircle size={16} weight="fill" className="shrink-0 text-rose-600 mt-0.5" />
+                  <span>{error}</span>
+                </div>
+                {onDismissError && (
+                  <button
+                    type="button"
+                    aria-label="Dismiss error"
+                    onClick={onDismissError}
+                    className="text-zinc-500 hover:text-zinc-800 dark:hover:text-zinc-200 shrink-0"
+                  >
+                    <X size={14} />
+                  </button>
+                )}
+              </div>
+            )}
+            {footer && (
+              <div className="flex flex-col-reverse sm:flex-row items-stretch sm:items-center justify-end gap-2 sm:gap-3 w-full">
+                {footer}
+              </div>
+            )}
           </div>
         )}
       </div>

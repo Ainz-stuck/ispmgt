@@ -20,7 +20,6 @@ import {
   Clock,
   EnvelopeSimple,
   CheckCircle,
-  WarningCircle,
   Calendar,
   ArrowRight,
   ShieldCheck,
@@ -244,28 +243,10 @@ export function FacilityDetailModal({
           : `${facility.location} · ${facility.floor} · Code: ${facility.code}`
       }
       maxWidth="4xl"
+      error={saveError}
+      onDismissError={() => setSaveError(null)}
       footer={
-        <div className="space-y-3 w-full">
-          {saveError && (
-            <div
-              role="alert"
-              className="p-3 rounded-xl bg-rose-50 dark:bg-rose-950/60 border border-rose-300 dark:border-rose-800 text-xs text-rose-800 dark:text-rose-300 flex items-center justify-between gap-2 text-left"
-            >
-              <div className="flex items-center gap-2">
-                <WarningCircle size={18} weight="fill" className="text-rose-600 shrink-0" />
-                <span className="font-semibold">{saveError}</span>
-              </div>
-              <button
-                type="button"
-                aria-label="Dismiss save error"
-                onClick={() => setSaveError(null)}
-                className="text-zinc-500 hover:text-zinc-800 dark:hover:text-zinc-200"
-              >
-                <X size={14} />
-              </button>
-            </div>
-          )}
-          <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3 w-full">
+        <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3 w-full">
           {/* Left Footer Action (Admin controls) */}
           <div className="flex flex-wrap items-center gap-2">
             {isAdmin && !isEditing && (
@@ -374,7 +355,6 @@ export function FacilityDetailModal({
               </>
             )}
           </div>
-        </div>
         </div>
       }
     >

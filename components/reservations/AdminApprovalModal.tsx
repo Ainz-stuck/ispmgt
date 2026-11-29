@@ -103,18 +103,10 @@ export function AdminApprovalModal() {
       title={`Review Reservation: ${res.reservationCode}`}
       subtitle={`${res.facilityName} · Requested by ${res.userName}`}
       maxWidth="2xl"
+      error={actionError}
+      onDismissError={() => setActionError(null)}
       footer={
-        <div className="space-y-3 w-full">
-          {actionError && (
-            <div
-              role="alert"
-              className="p-3 bg-rose-50 dark:bg-rose-950/60 border border-rose-200 dark:border-rose-800 text-rose-800 dark:text-rose-200 rounded-xl text-xs flex items-start gap-2 text-left"
-            >
-              <WarningCircle size={16} weight="fill" className="text-rose-600 shrink-0 mt-0.5" />
-              <span>{actionError}</span>
-            </div>
-          )}
-          <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-2 w-full">
+        <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-2 w-full">
           <Button
             variant="secondary"
             size="sm"
@@ -195,7 +187,6 @@ export function AdminApprovalModal() {
               )}
             </div>
           )}
-        </div>
         </div>
       }
     >
