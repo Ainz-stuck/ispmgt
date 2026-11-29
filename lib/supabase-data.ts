@@ -45,6 +45,29 @@ function assertDeletedRows(deletedRows: Array<{ id: string }> | null, errorMessa
   }
 }
 
+function throwMappedRpcError(
+  err: { code?: string; message?: string },
+  options?: { forbiddenMessage?: string; conflictMessage?: string }
+): never {
+  if (err.code === "PGRST202") {
+    throw new Error(
+      "Database functions are out of date. Run supabase_schema.sql in the Supabase SQL Editor."
+    );
+  }
+  for (const prefix of ["LEAD_TIME_VIOLATION", "VALIDATION_ERROR", "FORBIDDEN"] as const) {
+    if (err.message?.includes(prefix)) {
+      if (prefix === "FORBIDDEN" && options?.forbiddenMessage) {
+        throw new Error(options.forbiddenMessage);
+      }
+      throw new Error(err.message.replace(new RegExp(`^.*${prefix}:\\s*`, "i"), ""));
+    }
+  }
+  if (options?.conflictMessage && err.message?.includes("SCHEDULE_CONFLICT")) {
+    throw new Error(options.conflictMessage);
+  }
+  throw err;
+}
+
 // ==========================================
 // Mappers (Database snake_case -> App camelCase)
 // ==========================================
@@ -227,12 +250,7 @@ export async function toggleUserStatus(
     p_notif_id: null,
   });
 
-  if (error) {
-    if (error.message?.includes("FORBIDDEN")) {
-      throw new Error(error.message.replace(/^.*FORBIDDEN:\s*/i, ""));
-    }
-    throw error;
-  }
+  if (error) throwMappedRpcError(error);
 
   return {
     nextStatus,
@@ -266,12 +284,7 @@ export async function updateUserRole(
     p_notif_id: newId("notif"),
   });
 
-  if (error) {
-    if (error.message?.includes("FORBIDDEN")) {
-      throw new Error(error.message.replace(/^.*FORBIDDEN:\s*/i, ""));
-    }
-    throw error;
-  }
+  if (error) throwMappedRpcError(error);
 
   return {
     role,
@@ -319,7 +332,7 @@ export async function updateFacilityStatus(
     p_notif_id: null,
   });
 
-  if (error) throw error;
+  if (error) throwMappedRpcError(error);
 
   return {
     id: logId,
@@ -369,7 +382,7 @@ export async function updateFacilityDetails(
     p_notif_id: notifId,
   });
 
-  if (error) throw error;
+  if (error) throwMappedRpcError(error);
 
   const ts = new Date().toISOString().replace("T", " ").substring(0, 16);
   return {
@@ -439,12 +452,7 @@ export async function createResource(
     p_log_id: logId,
   });
 
-  if (error) {
-    if (error.message?.includes("FORBIDDEN")) {
-      throw new Error(error.message.replace(/^.*FORBIDDEN:\s*/i, ""));
-    }
-    throw error;
-  }
+  if (error) throwMappedRpcError(error);
 
   return {
     resource: {
@@ -516,12 +524,7 @@ export async function deleteResource(
     p_log_id: logId,
   });
 
-  if (error) {
-    if (error.message?.includes("FORBIDDEN")) {
-      throw new Error(error.message.replace(/^.*FORBIDDEN:\s*/i, ""));
-    }
-    throw error;
-  }
+  if (error) throwMappedRpcError(error);
 
   if (!target || !actor) return null;
 
@@ -654,15 +657,6 @@ export async function createReservationRecord(
   });
 
   if (txError) {
-    if (txError.message?.includes("LEAD_TIME_VIOLATION")) {
-      throw new Error(txError.message.replace(/^.*LEAD_TIME_VIOLATION:\s*/i, ""));
-    }
-    if (txError.message?.includes("VALIDATION_ERROR")) {
-      throw new Error(txError.message.replace(/^.*VALIDATION_ERROR:\s*/i, ""));
-    }
-    if (txError.message?.includes("FORBIDDEN")) {
-      throw new Error(txError.message.replace(/^.*FORBIDDEN:\s*/i, ""));
-    }
     if (txError.message?.includes("SCHEDULE_CONFLICT")) {
       const latestSlots = await fetchFacilitySchedule();
       const dbConflict = latestSlots.find((slot) =>
@@ -670,7 +664,7 @@ export async function createReservationRecord(
       );
       return { success: false, conflict: dbConflict };
     }
-    throw txError;
+    throwMappedRpcError(txError);
   }
 
   const formattedTs = submittedAt.replace("T", " ").substring(0, 16);
@@ -720,18 +714,10 @@ export async function approveReservationRecord(
   });
 
   if (error) {
-    if (error.message?.includes("SCHEDULE_CONFLICT")) {
-      throw new Error(
-        "Schedule conflict detected with an existing reservation for this venue and time slot."
-      );
-    }
-    if (error.message?.includes("VALIDATION_ERROR")) {
-      throw new Error(error.message.replace(/^.*VALIDATION_ERROR:\s*/i, ""));
-    }
-    if (error.message?.includes("FORBIDDEN")) {
-      throw new Error(error.message.replace(/^.*FORBIDDEN:\s*/i, ""));
-    }
-    throw error;
+    throwMappedRpcError(error, {
+      conflictMessage:
+        "Schedule conflict detected with an existing reservation for this venue and time slot.",
+    });
   }
 
   return {
@@ -764,12 +750,7 @@ export async function rejectReservationRecord(
     p_notif_id: newId("notif"),
   });
 
-  if (error) {
-    if (error.message?.includes("FORBIDDEN")) {
-      throw new Error(error.message.replace(/^.*FORBIDDEN:\s*/i, ""));
-    }
-    throw error;
-  }
+  if (error) throwMappedRpcError(error);
 
   return {
     id: logId,
@@ -861,12 +842,6 @@ export async function updateReservationRecord(
   });
 
   if (txError) {
-    if (txError.message?.includes("LEAD_TIME_VIOLATION")) {
-      throw new Error(txError.message.replace(/^.*LEAD_TIME_VIOLATION:\s*/i, ""));
-    }
-    if (txError.message?.includes("VALIDATION_ERROR")) {
-      throw new Error(txError.message.replace(/^.*VALIDATION_ERROR:\s*/i, ""));
-    }
     if (txError.message?.includes("SCHEDULE_CONFLICT")) {
       const latestSlots = await fetchFacilitySchedule();
       const dbConflict = latestSlots.find((slot) =>
@@ -881,10 +856,7 @@ export async function updateReservationRecord(
       );
       return { success: false, conflict: dbConflict };
     }
-    if (txError.message?.includes("FORBIDDEN")) {
-      throw new Error(txError.message.replace(/^.*FORBIDDEN:\s*/i, ""));
-    }
-    throw txError;
+    throwMappedRpcError(txError);
   }
 
   const log: ApprovalLog = {
@@ -924,10 +896,9 @@ export async function deleteReservationRecord(
   });
 
   if (error) {
-    if (error.message?.includes("FORBIDDEN")) {
-      throw new Error("Insufficient permissions to delete this reservation.");
-    }
-    throw error;
+    throwMappedRpcError(error, {
+      forbiddenMessage: "Insufficient permissions to delete this reservation.",
+    });
   }
 
   if (!isAdmin || !logId || !reservation || !actor) return null;

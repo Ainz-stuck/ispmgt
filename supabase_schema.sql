@@ -1383,3 +1383,6 @@ BEGIN
   );
 END;
 $$;
+
+-- Refresh PostgREST schema cache so newly created/updated RPCs are immediately callable.
+NOTIFY pgrst, 'reload schema';

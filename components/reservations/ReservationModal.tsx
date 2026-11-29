@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useRef } from "react";
 import Image from "next/image";
 import { useApp } from "../../context/AppContext";
 import { Facility, FacilityScheduleEntry, RequestedResource } from "../../types";
@@ -59,69 +59,75 @@ export function ReservationModal() {
   const [submittedCode, setSubmittedCode] = useState<string | null>(null);
   const [formError, setFormError] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const wasOpenRef = useRef(false);
 
   const minAllowedDate = getMinReservationDate(currentUser.role);
   const canBypassLeadTime = hasPermission(currentUser.role, "RESERVATION_BYPASS_LEAD_TIME");
 
-  // Reset or initialize when modal opens
+  // Reset or initialize only on closed -> open transition so background refreshes never wipe form/confirmation state.
   useEffect(() => {
-    if (isBookingModalOpen) {
-      setSubmittedCode(null);
-      setFormError(null);
-      setIsSubmitting(false);
+    if (!isBookingModalOpen) {
+      wasOpenRef.current = false;
+      return;
+    }
+    if (wasOpenRef.current) return;
+    wasOpenRef.current = true;
 
-      if (editingReservation) {
-        setEventName(editingReservation.eventName);
-        setPurpose(editingReservation.purpose);
-        setDate(editingReservation.date);
-        setStartTime(editingReservation.startTime);
-        setEndTime(editingReservation.endTime);
-        setExpectedAttendees(editingReservation.expectedAttendees || 50);
-        const resMap: { [id: string]: number } = {};
-        for (const r of editingReservation.resources || []) {
-          resMap[r.resourceId] = r.quantity;
-        }
-        setRequestedResources(resMap);
-        setPolicyAccepted(true);
-        const found = facilities.find((f) => f.id === editingReservation.facilityId) || null;
+    setSubmittedCode(null);
+    setFormError(null);
+    setIsSubmitting(false);
+
+    if (editingReservation) {
+      setEventName(editingReservation.eventName);
+      setPurpose(editingReservation.purpose);
+      setDate(editingReservation.date);
+      setStartTime(editingReservation.startTime);
+      setEndTime(editingReservation.endTime);
+      setExpectedAttendees(editingReservation.expectedAttendees || 50);
+      const resMap: { [id: string]: number } = {};
+      for (const r of editingReservation.resources || []) {
+        resMap[r.resourceId] = r.quantity;
+      }
+      setRequestedResources(resMap);
+      setPolicyAccepted(true);
+      const found = facilities.find((f) => f.id === editingReservation.facilityId) || null;
+      setSelectedFacility(found);
+      setCurrentStep(found ? 2 : 1);
+      return;
+    }
+
+    setCurrentStep(1);
+    setPolicyAccepted(false);
+    setEventName("");
+    setPurpose("");
+    setExpectedAttendees(50);
+    setRequestedResources({});
+
+    const roleMinDate = getMinReservationDate(currentUser.role);
+    if (preselectedDate && preselectedDate >= roleMinDate) {
+      setDate(preselectedDate);
+    } else {
+      setDate(roleMinDate);
+    }
+
+    if (preselectedTime) {
+      setStartTime(preselectedTime);
+      const [h, m] = preselectedTime.split(":").map(Number);
+      const endHour = Math.min(22, (h || 9) + 2);
+      setEndTime(`${endHour < 10 ? "0" + endHour : endHour}:${(m !== undefined && m < 10) ? "0" + m : (m || "00")}`);
+    } else {
+      setStartTime("09:00");
+      setEndTime("12:00");
+    }
+
+    if (preselectedFacilityId) {
+      const found = facilities.find((f) => f.id === preselectedFacilityId);
+      if (found) {
         setSelectedFacility(found);
-        setCurrentStep(found ? 2 : 1);
-        return;
+        setCurrentStep(2); // Jump directly to information step if facility was pre-selected
       }
-
-      setCurrentStep(1);
-      setPolicyAccepted(false);
-      setEventName("");
-      setPurpose("");
-      setExpectedAttendees(50);
-      setRequestedResources({});
-
-      const roleMinDate = getMinReservationDate(currentUser.role);
-      if (preselectedDate && preselectedDate >= roleMinDate) {
-        setDate(preselectedDate);
-      } else {
-        setDate(roleMinDate);
-      }
-
-      if (preselectedTime) {
-        setStartTime(preselectedTime);
-        const [h, m] = preselectedTime.split(":").map(Number);
-        const endHour = Math.min(22, (h || 9) + 2);
-        setEndTime(`${endHour < 10 ? "0" + endHour : endHour}:${(m !== undefined && m < 10) ? "0" + m : (m || "00")}`);
-      } else {
-        setStartTime("09:00");
-        setEndTime("12:00");
-      }
-
-      if (preselectedFacilityId) {
-        const found = facilities.find((f) => f.id === preselectedFacilityId);
-        if (found) {
-          setSelectedFacility(found);
-          setCurrentStep(2); // Jump directly to information step if facility was pre-selected
-        }
-      } else {
-        setSelectedFacility(null);
-      }
+    } else {
+      setSelectedFacility(null);
     }
   }, [
     isBookingModalOpen,
@@ -356,7 +362,17 @@ export function ReservationModal() {
             </Button>
           </div>
         ) : (
-          <div className="flex flex-col-reverse sm:flex-row items-stretch sm:items-center justify-between gap-3 w-full">
+          <div className="space-y-3 w-full">
+            {formError && (
+              <div
+                role="alert"
+                className="p-3 bg-rose-50 dark:bg-rose-950/60 border border-rose-200 dark:border-rose-800 text-rose-800 dark:text-rose-200 rounded-xl text-xs flex items-start gap-2 text-left"
+              >
+                <WarningCircle size={16} weight="fill" className="shrink-0 text-rose-600 mt-0.5" />
+                <span>{formError}</span>
+              </div>
+            )}
+            <div className="flex flex-col-reverse sm:flex-row items-stretch sm:items-center justify-between gap-3 w-full">
             <div>
               {currentStep > 1 && (
                 <Button
@@ -445,6 +461,7 @@ export function ReservationModal() {
                 </Button>
               )}
             </div>
+            </div>
           </div>
         )
       }
@@ -481,14 +498,6 @@ export function ReservationModal() {
               </span>
             </div>
           ))}
-        </div>
-      )}
-
-      {/* Error Banner */}
-      {formError && (
-        <div className="mb-4 p-3 bg-rose-50 border border-rose-200 text-rose-800 rounded-xl text-xs flex items-center gap-2">
-          <WarningCircle size={16} weight="fill" className="shrink-0 text-rose-600" />
-          <span>{formError}</span>
         </div>
       )}
 

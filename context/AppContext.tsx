@@ -613,12 +613,17 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         setApprovalLogs((prev) => [res.log!, ...prev]);
       }
 
-      const [slots, notifs] = await Promise.all([
-        db.fetchFacilitySchedule(),
-        db.fetchNotifications(currentUser.id, currentUser.role),
-      ]);
-      setScheduleSlots(slots);
-      setNotifications(notifs);
+      try {
+        const [slots, notifs] = await Promise.all([
+          db.fetchFacilitySchedule(),
+          db.fetchNotifications(currentUser.id, currentUser.role),
+        ]);
+        setScheduleSlots(slots);
+        setNotifications(notifs);
+      } catch (refreshErr) {
+        // Post-commit refresh failure must not hide the confirmed reservation tracking code.
+        console.warn("Post-submission refresh failed:", refreshErr);
+      }
 
       return { success: true, reservationCode: res.reservationCode };
     } catch (err) {
@@ -809,8 +814,12 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         setApprovalLogs((prev) => [res.log!, ...prev]);
       }
 
-      const slots = await db.fetchFacilitySchedule();
-      setScheduleSlots(slots);
+      try {
+        const slots = await db.fetchFacilitySchedule();
+        setScheduleSlots(slots);
+      } catch (refreshErr) {
+        console.warn("Post-update schedule refresh failed:", refreshErr);
+      }
 
       return { success: true, reservationCode: target.reservationCode };
     } catch (err) {
