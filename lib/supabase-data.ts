@@ -525,7 +525,7 @@ export async function deleteResource(
 
 export async function fetchFacilitySchedule(): Promise<FacilityScheduleEntry[]> {
   const { data, error } = await supabase.rpc("get_facility_schedule");
-  if (error) throw error;
+  if (error) throwMappedRpcError(error);
 
   return (data || []).map((row: ScheduleRow) => ({
     id: row.id,

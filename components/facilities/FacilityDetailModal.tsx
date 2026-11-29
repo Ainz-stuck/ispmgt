@@ -229,6 +229,7 @@ export function FacilityDetailModal({
 
   const handleCancelEdit = () => {
     setEditForm({ ...facility });
+    setSaveError(null);
     setIsEditing(false);
   };
 
