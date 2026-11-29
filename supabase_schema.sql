@@ -8,7 +8,6 @@ DROP FUNCTION IF EXISTS public.protect_profile_privileged_fields();
 DROP FUNCTION IF EXISTS public.prevent_reservation_overlap();
 DROP FUNCTION IF EXISTS public.guard_reservation_rbac();
 DROP FUNCTION IF EXISTS public.get_facility_schedule();
-DROP FUNCTION IF EXISTS public.is_active_user();
 DROP FUNCTION IF EXISTS public.create_reservation_tx(TEXT, TEXT, TEXT, TEXT, TEXT, DATE, TEXT, TEXT, INT, TIMESTAMPTZ, TEXT, TEXT, TEXT, JSONB, TEXT, TEXT, TEXT);
 DROP FUNCTION IF EXISTS public.create_reservation_tx(TEXT, TEXT, TEXT, TEXT, TEXT, DATE, TEXT, TEXT, INT, TIMESTAMPTZ, TEXT, JSONB, TEXT, TEXT, TEXT);
 DROP FUNCTION IF EXISTS public.approve_reservation_tx(TEXT, TIMESTAMPTZ, TEXT, TEXT, TEXT, TEXT);

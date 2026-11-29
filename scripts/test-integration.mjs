@@ -141,6 +141,9 @@ async function testIntegration() {
     console.log("✓ create_reservation_tx committed reservation 1");
 
     console.log("3. Verifying conflict guard on overlapping slot...");
+    createdIds.reservations.push(`int-overlap-${runTag}`);
+    createdIds.logs.push(`int-log-ov-${runTag}`);
+    createdIds.notifications.push(`int-nu-ov-${runTag}`, `int-na-ov-${runTag}`);
     const { error: conflictErr } = await studentClient.rpc("create_reservation_tx", {
       p_id: `int-overlap-${runTag}`,
       p_reservation_code: `US-INT-OV-${runTag.slice(-4)}`,
