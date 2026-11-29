@@ -1,18 +1,5 @@
-import fs from "node:fs";
-import path from "node:path";
 import { createClient } from "@supabase/supabase-js";
-
-function loadEnvLocal() {
-  const envPath = path.resolve(process.cwd(), ".env.local");
-  if (!fs.existsSync(envPath)) return;
-  for (const line of fs.readFileSync(envPath, "utf8").split(/\r?\n/)) {
-    if (!line || line.startsWith("#") || !line.includes("=")) continue;
-    const idx = line.indexOf("=");
-    const k = line.slice(0, idx).trim();
-    const v = line.slice(idx + 1).trim().replace(/^['"]|['"]$/g, "");
-    if (!process.env[k]) process.env[k] = v;
-  }
-}
+import { loadEnvLocal } from "./_env.mjs";
 
 loadEnvLocal();
 
