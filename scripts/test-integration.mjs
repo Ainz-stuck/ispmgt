@@ -1,23 +1,12 @@
-import fs from "node:fs";
-import path from "node:path";
+import assert from "node:assert/strict";
 import { createClient } from "@supabase/supabase-js";
-
-function loadEnvLocal() {
-  const envPath = path.resolve(process.cwd(), ".env.local");
-  if (!fs.existsSync(envPath)) return;
-  for (const line of fs.readFileSync(envPath, "utf8").split(/\r?\n/)) {
-    if (!line || line.startsWith("#") || !line.includes("=")) continue;
-    const idx = line.indexOf("=");
-    const k = line.slice(0, idx).trim();
-    const v = line.slice(idx + 1).trim().replace(/^['"]|['"]$/g, "");
-    if (!process.env[k]) process.env[k] = v;
-  }
-}
+import { createEphemeralUser, deleteEphemeralUser, loadEnvLocal } from "./_env.mjs";
 
 loadEnvLocal();
 
 const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
 const anonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
+const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
 
 if (!supabaseUrl || !anonKey) {
   console.error(
@@ -26,86 +15,250 @@ if (!supabaseUrl || !anonKey) {
   process.exit(1);
 }
 
-const studentEmail = process.env.TEST_STUDENT_EMAIL;
-const studentPassword = process.env.TEST_STUDENT_PASSWORD;
-const adminEmail = process.env.TEST_ADMIN_EMAIL;
-const adminPassword = process.env.TEST_ADMIN_PASSWORD;
+const svc = serviceKey
+  ? createClient(supabaseUrl, serviceKey, { auth: { persistSession: false } })
+  : null;
 
-if (!studentEmail || !studentPassword || !adminEmail || !adminPassword) {
-  console.error(
-    "Missing TEST_STUDENT_EMAIL, TEST_STUDENT_PASSWORD, TEST_ADMIN_EMAIL, or TEST_ADMIN_PASSWORD."
-  );
-  process.exit(1);
+function findOpenFutureDate(scheduleSlots, facilityId) {
+  for (let offset = 60; offset < 120; offset++) {
+    const d = new Date(Date.now() + offset * 86_400_000).toISOString().slice(0, 10);
+    const busy = scheduleSlots.some(
+      (s) =>
+        s.facility_id === facilityId &&
+        s.date === d &&
+        ["PENDING", "APPROVED", "COMPLETED"].includes(s.status) &&
+        s.start_time < "22:00" &&
+        s.end_time > "20:00"
+    );
+    if (!busy) return d;
+  }
+  throw new Error("Could not find an unoccupied future verification date.");
 }
 
-const client = createClient(supabaseUrl, anonKey);
-
 async function testIntegration() {
-  console.log("=== Testing Supabase Client Integration ===");
+  console.log("=== Testing Supabase Client & RPC Integration ===");
 
-  console.log(`1. Signing in as Student (${studentEmail})...`);
-  const { data: authData, error: authError } = await client.auth.signInWithPassword({
-    email: studentEmail,
-    password: studentPassword,
-  });
+  let studentEmail = process.env.TEST_STUDENT_EMAIL;
+  let studentPassword = process.env.TEST_STUDENT_PASSWORD;
+  let adminEmail = process.env.TEST_ADMIN_EMAIL;
+  let adminPassword = process.env.TEST_ADMIN_PASSWORD;
 
-  if (authError) {
-    throw new Error(`Auth failed: ${authError.message}`);
-  }
-  console.log(`✓ Signed in successfully as user ${authData.user.id}`);
+  const createdIds = { reservations: [], logs: [], notifications: [] };
+  const ephemeralUsers = [];
 
-  // 2. Fetch profile
-  console.log("2. Fetching profile from 'profiles' table...");
-  const { data: profile, error: profError } = await client
-    .from("profiles")
-    .select("*")
-    .eq("id", authData.user.id)
-    .single();
-
-  if (profError) throw new Error(`Profile query failed: ${profError.message}`);
-  console.log(`✓ Profile loaded: ${profile.name} (${profile.role}, ${profile.department})`);
-
-  // 3. Fetch facilities
-  console.log("3. Fetching facilities...");
-  const { data: facilities, error: facError } = await client
-    .from("facilities")
-    .select("id, name, code, capacity, status");
-
-  if (facError) throw new Error(`Facilities query failed: ${facError.message}`);
-  console.log(`✓ Loaded ${facilities.length} facilities:`, facilities.map((f) => f.name).join(", "));
-
-  // 4. Fetch reservations
-  console.log("4. Fetching user's reservations (RLS in action)...");
-  const { data: reservations, error: resError } = await client
-    .from("reservations")
-    .select("reservation_code, event_name, status, date");
-
-  if (resError) throw new Error(`Reservations query failed: ${resError.message}`);
-  console.log(`✓ Loaded ${reservations.length} reservations for ${profile.name} (student view restricted to own):`);
-  for (const r of reservations) {
-    console.log(`   - ${r.reservation_code}: ${r.event_name} [${r.status}] on ${r.date}`);
+  if (!studentEmail || !studentPassword || !adminEmail || !adminPassword) {
+    if (!svc) {
+      console.error(
+        "Missing TEST_STUDENT_* / TEST_ADMIN_* credentials (and no SUPABASE_SERVICE_ROLE_KEY fallback)."
+      );
+      process.exit(1);
+    }
+    const stuTmp = await createEphemeralUser(svc, { role: "STUDENT" });
+    const admTmp = await createEphemeralUser(svc, { role: "ADMINISTRATOR" });
+    studentEmail = stuTmp.email;
+    studentPassword = stuTmp.password;
+    adminEmail = admTmp.email;
+    adminPassword = admTmp.password;
+    ephemeralUsers.push(stuTmp.id, admTmp.id);
   }
 
-  // 5. Test Admin login & RLS visibility
-  console.log(`5. Signing in as Admin (${adminEmail})...`);
-  const { data: adminAuth, error: adminAuthError } = await client.auth.signInWithPassword({
-    email: adminEmail,
-    password: adminPassword,
-  });
-  if (adminAuthError) throw new Error(`Admin auth failed: ${adminAuthError.message}`);
+  const studentClient = createClient(supabaseUrl, anonKey, { auth: { persistSession: false } });
+  const adminClient = createClient(supabaseUrl, anonKey, { auth: { persistSession: false } });
 
-  const { data: adminReservations, error: adminResError } = await client
-    .from("reservations")
-    .select("reservation_code, event_name, status");
+  try {
+    console.log(`1. Signing in as Student (${studentEmail})...`);
+    const { data: authData, error: authError } = await studentClient.auth.signInWithPassword({
+      email: studentEmail,
+      password: studentPassword,
+    });
+    if (authError) throw new Error(`Auth failed: ${authError.message}`);
+    console.log(`✓ Signed in as student ${authData.user.id}`);
 
-  if (adminResError) throw new Error(`Admin reservations query failed: ${adminResError.message}`);
-  console.log(`✓ Admin (${adminAuth.user.email}) sees ALL ${adminReservations.length} reservations across the campus.`);
+    const { data: profile, error: profError } = await studentClient
+      .from("profiles")
+      .select("*")
+      .eq("id", authData.user.id)
+      .single();
+    if (profError) throw new Error(`Profile query failed: ${profError.message}`);
+    console.log(`✓ Profile loaded: ${profile.name} (${profile.role})`);
 
-  // 6. Sign out
-  await client.auth.signOut();
-  console.log("✓ Signed out successfully.");
+    const { data: facilities, error: facError } = await studentClient
+      .from("facilities")
+      .select("id, name, code, capacity, status");
+    if (facError || !facilities?.length) {
+      throw new Error(`Facilities query failed: ${facError?.message || "no facilities found"}`);
+    }
+    const targetFacility = facilities.find((f) => f.status === "AVAILABLE") || facilities[0];
+    console.log(`✓ Loaded ${facilities.length} facilities (using ${targetFacility.id})`);
 
-  console.log("\n>>> ALL SUPABASE INTEGRATION TESTS PASSED PERFECTLY! <<<");
+    const { data: scheduleRows, error: schedError } = await studentClient.rpc("get_facility_schedule");
+    if (schedError) throw new Error(`Schedule RPC failed: ${schedError.message}`);
+    const testDate = findOpenFutureDate(scheduleRows || [], targetFacility.id);
+
+    const runTag = `${Date.now()}`;
+    const res1Id = `int-res1-${runTag}`;
+    const res2Id = `int-res2-${runTag}`;
+    const logIds = [
+      `int-log-s1-${runTag}`,
+      `int-log-a1-${runTag}`,
+      `int-log-s2-${runTag}`,
+      `int-log-r2-${runTag}`,
+      `int-log-d1-${runTag}`,
+      `int-log-d2-${runTag}`,
+    ];
+    const notifIds = [
+      `int-nu1-${runTag}`,
+      `int-na1-${runTag}`,
+      `int-na-ok1-${runTag}`,
+      `int-nu2-${runTag}`,
+      `int-na2-${runTag}`,
+      `int-na-rej2-${runTag}`,
+    ];
+    createdIds.reservations.push(res1Id, res2Id);
+    createdIds.logs.push(...logIds);
+    createdIds.notifications.push(...notifIds);
+
+    console.log(`2. Creating reservation via create_reservation_tx (${targetFacility.id} on ${testDate})...`);
+    const submittedAt = new Date().toISOString();
+    const { error: createErr } = await studentClient.rpc("create_reservation_tx", {
+      p_id: res1Id,
+      p_reservation_code: `US-INT-1-${runTag.slice(-4)}`,
+      p_facility_id: targetFacility.id,
+      p_event_name: "Integration Verification Event 1",
+      p_purpose: "Automated end-to-end transaction verification",
+      p_date: testDate,
+      p_start_time: "20:00",
+      p_end_time: "21:00",
+      p_expected_attendees: 10,
+      p_submitted_at: submittedAt,
+      p_facility_name: targetFacility.name,
+      p_resources: [],
+      p_log_id: logIds[0],
+      p_user_notif_id: notifIds[0],
+      p_admin_notif_id: notifIds[1],
+    });
+    if (createErr) throw new Error(`create_reservation_tx failed: ${createErr.message}`);
+    console.log("✓ create_reservation_tx committed reservation 1");
+
+    console.log("3. Verifying conflict guard on overlapping slot...");
+    const { error: conflictErr } = await studentClient.rpc("create_reservation_tx", {
+      p_id: `int-overlap-${runTag}`,
+      p_reservation_code: `US-INT-OV-${runTag.slice(-4)}`,
+      p_facility_id: targetFacility.id,
+      p_event_name: "Overlapping Test Event",
+      p_purpose: "Should trigger SCHEDULE_CONFLICT",
+      p_date: testDate,
+      p_start_time: "20:00",
+      p_end_time: "21:00",
+      p_expected_attendees: 5,
+      p_submitted_at: submittedAt,
+      p_facility_name: targetFacility.name,
+      p_resources: [],
+      p_log_id: `int-log-ov-${runTag}`,
+      p_user_notif_id: `int-nu-ov-${runTag}`,
+      p_admin_notif_id: `int-na-ov-${runTag}`,
+    });
+    assert.ok(
+      conflictErr?.message?.includes("SCHEDULE_CONFLICT"),
+      `Expected SCHEDULE_CONFLICT, got: ${conflictErr?.message || "success"}`
+    );
+    console.log("✓ Overlap trigger rejected duplicate slot with SCHEDULE_CONFLICT");
+
+    console.log(`4. Signing in as Admin (${adminEmail}) and approving reservation 1...`);
+    const { error: adminAuthErr } = await adminClient.auth.signInWithPassword({
+      email: adminEmail,
+      password: adminPassword,
+    });
+    if (adminAuthErr) throw new Error(`Admin auth failed: ${adminAuthErr.message}`);
+
+    const { error: approveErr } = await adminClient.rpc("approve_reservation_tx", {
+      p_reservation_id: res1Id,
+      p_reviewed_at: new Date().toISOString(),
+      p_admin_notes: "Integration verification approved",
+      p_log_id: logIds[1],
+      p_notif_id: notifIds[2],
+    });
+    if (approveErr) throw new Error(`approve_reservation_tx failed: ${approveErr.message}`);
+
+    const { data: approvedRow } = await adminClient
+      .from("reservations")
+      .select("status")
+      .eq("id", res1Id)
+      .single();
+    assert.equal(approvedRow?.status, "APPROVED");
+    console.log("✓ approve_reservation_tx transitioned status to APPROVED");
+
+    console.log("5. Creating & rejecting reservation 2 via reject_reservation_tx...");
+    const { error: create2Err } = await studentClient.rpc("create_reservation_tx", {
+      p_id: res2Id,
+      p_reservation_code: `US-INT-2-${runTag.slice(-4)}`,
+      p_facility_id: targetFacility.id,
+      p_event_name: "Integration Verification Event 2",
+      p_purpose: "Automated rejection path check",
+      p_date: testDate,
+      p_start_time: "21:00",
+      p_end_time: "22:00",
+      p_expected_attendees: 8,
+      p_submitted_at: submittedAt,
+      p_facility_name: targetFacility.name,
+      p_resources: [],
+      p_log_id: logIds[2],
+      p_user_notif_id: notifIds[3],
+      p_admin_notif_id: notifIds[4],
+    });
+    if (create2Err) throw new Error(`create_reservation_tx (slot 2) failed: ${create2Err.message}`);
+
+    const { error: rejectErr } = await adminClient.rpc("reject_reservation_tx", {
+      p_reservation_id: res2Id,
+      p_reviewed_at: new Date().toISOString(),
+      p_rejection_reason: "Integration test rejection check",
+      p_log_id: logIds[3],
+      p_notif_id: notifIds[5],
+    });
+    if (rejectErr) throw new Error(`reject_reservation_tx failed: ${rejectErr.message}`);
+
+    const { data: rejectedRow } = await adminClient
+      .from("reservations")
+      .select("status")
+      .eq("id", res2Id)
+      .single();
+    assert.equal(rejectedRow?.status, "REJECTED");
+    console.log("✓ reject_reservation_tx transitioned status to REJECTED");
+
+    console.log("6. Deleting both test reservations via delete_reservation_tx...");
+    for (const [idx, id] of [res1Id, res2Id].entries()) {
+      const { error: delErr } = await adminClient.rpc("delete_reservation_tx", {
+        p_reservation_id: id,
+        p_log_id: logIds[4 + idx],
+      });
+      if (delErr) throw new Error(`delete_reservation_tx failed on ${id}: ${delErr.message}`);
+    }
+    const { data: remainingRows } = await adminClient
+      .from("reservations")
+      .select("id")
+      .in("id", [res1Id, res2Id]);
+    assert.equal(remainingRows?.length ?? 0, 0);
+    console.log("✓ delete_reservation_tx removed both test reservations");
+
+    console.log("\n>>> ALL SUPABASE INTEGRATION & RPC TESTS PASSED PERFECTLY! <<<");
+  } finally {
+    await studentClient.auth.signOut().catch(() => {});
+    await adminClient.auth.signOut().catch(() => {});
+    if (svc) {
+      if (createdIds.notifications.length) {
+        await svc.from("notifications").delete().in("id", createdIds.notifications);
+      }
+      if (createdIds.logs.length) {
+        await svc.from("approval_logs").delete().in("id", createdIds.logs);
+      }
+      if (createdIds.reservations.length) {
+        await svc.from("reservations").delete().in("id", createdIds.reservations);
+      }
+      for (const uid of ephemeralUsers) {
+        await deleteEphemeralUser(svc, uid);
+      }
+    }
+  }
 }
 
 testIntegration().catch((e) => {
