@@ -227,3 +227,26 @@ export function resolveProfileLoadOutcome<T extends { status: string }>(params: 
   }
   return { action: "AUTHENTICATE", profile: params.profile };
 }
+
+export function throwMappedRpcError(
+  err: { code?: string; message?: string },
+  options?: { forbiddenMessage?: string; conflictMessage?: string }
+): never {
+  if (err.code === "PGRST202") {
+    throw new Error(
+      "Database functions are out of date. Run supabase_schema.sql in the Supabase SQL Editor."
+    );
+  }
+  for (const prefix of ["LEAD_TIME_VIOLATION", "VALIDATION_ERROR", "FORBIDDEN"] as const) {
+    if (err.message?.includes(prefix)) {
+      if (prefix === "FORBIDDEN" && options?.forbiddenMessage) {
+        throw new Error(options.forbiddenMessage);
+      }
+      throw new Error(err.message.replace(new RegExp(`^.*${prefix}:\\s*`, "i"), ""));
+    }
+  }
+  if (options?.conflictMessage && err.message?.includes("SCHEDULE_CONFLICT")) {
+    throw new Error(options.conflictMessage);
+  }
+  throw err;
+}

@@ -244,7 +244,27 @@ export function FacilityDetailModal({
       }
       maxWidth="4xl"
       footer={
-        <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3 w-full">
+        <div className="space-y-3 w-full">
+          {saveError && (
+            <div
+              role="alert"
+              className="p-3 rounded-xl bg-rose-50 dark:bg-rose-950/60 border border-rose-300 dark:border-rose-800 text-xs text-rose-800 dark:text-rose-300 flex items-center justify-between gap-2 text-left"
+            >
+              <div className="flex items-center gap-2">
+                <WarningCircle size={18} weight="fill" className="text-rose-600 shrink-0" />
+                <span className="font-semibold">{saveError}</span>
+              </div>
+              <button
+                type="button"
+                aria-label="Dismiss save error"
+                onClick={() => setSaveError(null)}
+                className="text-zinc-500 hover:text-zinc-800 dark:hover:text-zinc-200"
+              >
+                <X size={14} />
+              </button>
+            </div>
+          )}
+          <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3 w-full">
           {/* Left Footer Action (Admin controls) */}
           <div className="flex flex-wrap items-center gap-2">
             {isAdmin && !isEditing && (
@@ -354,24 +374,9 @@ export function FacilityDetailModal({
             )}
           </div>
         </div>
+        </div>
       }
     >
-      {/* Error Banner */}
-      {saveError && (
-        <div className="mb-4 p-3 rounded-xl bg-rose-50 dark:bg-rose-950/60 border border-rose-300 dark:border-rose-800 text-xs text-rose-800 dark:text-rose-300 flex items-center justify-between gap-2">
-          <div className="flex items-center gap-2">
-            <WarningCircle size={18} weight="fill" className="text-rose-600 shrink-0" />
-            <span className="font-semibold">{saveError}</span>
-          </div>
-          <button
-            onClick={() => setSaveError(null)}
-            className="text-zinc-500 hover:text-zinc-800 dark:hover:text-zinc-200"
-          >
-            <X size={14} />
-          </button>
-        </div>
-      )}
-
       {/* Success Notification Banner */}
       {saveNotice && (
         <div className="mb-4 p-3 rounded-xl bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-300 dark:border-emerald-800 text-xs text-[#0F5132] dark:text-emerald-300 flex items-center justify-between gap-2 shadow-xs animate-in fade-in duration-300">

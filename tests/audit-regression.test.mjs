@@ -21,6 +21,7 @@ import {
   resolveProfileLoadOutcome,
   safeFacilityImageSrc,
   slotOverlapsHour,
+  throwMappedRpcError,
   validateFacilityImageUrl,
 } from "../lib/utils.ts";
 
@@ -204,4 +205,41 @@ test("resolveProfileLoadOutcome preserves tokens on network error and signs out 
     resolveProfileLoadOutcome({ profile: { status: "ACTIVE" }, hasLoadedProfile: false }).action,
     "AUTHENTICATE"
   );
+});
+
+test("throwMappedRpcError translates schema cache, domain prefixes, and fallback errors", () => {
+  assert.throws(
+    () => throwMappedRpcError({ code: "PGRST202", message: "missing" }),
+    /Run supabase_schema\.sql/
+  );
+  assert.throws(
+    () => throwMappedRpcError({ message: "LEAD_TIME_VIOLATION: 3 days required." }),
+    { message: "3 days required." }
+  );
+  assert.throws(
+    () => throwMappedRpcError({ message: "VALIDATION_ERROR: Invalid time range." }),
+    { message: "Invalid time range." }
+  );
+  assert.throws(
+    () => throwMappedRpcError({ message: "FORBIDDEN: Not allowed." }),
+    { message: "Not allowed." }
+  );
+  assert.throws(
+    () =>
+      throwMappedRpcError(
+        { message: "FORBIDDEN: denied" },
+        { forbiddenMessage: "Only admins may approve." }
+      ),
+    { message: "Only admins may approve." }
+  );
+  assert.throws(
+    () =>
+      throwMappedRpcError(
+        { message: "SCHEDULE_CONFLICT: overlap" },
+        { conflictMessage: "Facility already booked." }
+      ),
+    { message: "Facility already booked." }
+  );
+  const raw = { code: "42501", message: "permission denied" };
+  assert.throws(() => throwMappedRpcError(raw), (err) => err === raw);
 });

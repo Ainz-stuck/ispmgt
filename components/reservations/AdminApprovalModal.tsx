@@ -104,7 +104,17 @@ export function AdminApprovalModal() {
       subtitle={`${res.facilityName} · Requested by ${res.userName}`}
       maxWidth="2xl"
       footer={
-        <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-2 w-full">
+        <div className="space-y-3 w-full">
+          {actionError && (
+            <div
+              role="alert"
+              className="p-3 bg-rose-50 dark:bg-rose-950/60 border border-rose-200 dark:border-rose-800 text-rose-800 dark:text-rose-200 rounded-xl text-xs flex items-start gap-2 text-left"
+            >
+              <WarningCircle size={16} weight="fill" className="text-rose-600 shrink-0 mt-0.5" />
+              <span>{actionError}</span>
+            </div>
+          )}
+          <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-2 w-full">
           <Button
             variant="secondary"
             size="sm"
@@ -186,17 +196,10 @@ export function AdminApprovalModal() {
             </div>
           )}
         </div>
+        </div>
       }
     >
       <div className="space-y-4 text-xs">
-        {/* Action Error Banner */}
-        {actionError && (
-          <div className="p-3 bg-rose-50 border border-rose-200 text-rose-800 rounded-xl flex items-start gap-2">
-            <WarningCircle size={16} weight="fill" className="text-rose-600 shrink-0 mt-0.5" />
-            <span>{actionError}</span>
-          </div>
-        )}
-
         {/* Status Header Bar */}
         <div className="p-3 bg-zinc-50 dark:bg-zinc-800/60 rounded-xl border border-zinc-200 dark:border-zinc-700 flex items-center justify-between">
           <div className="flex items-center gap-2">
