@@ -4,6 +4,7 @@ import React from "react";
 import Image from "next/image";
 import { useApp } from "../../context/AppContext";
 import { Button } from "../ui/Button";
+import { ThemeToggle } from "../ui/ThemeToggle";
 import { FacilityCard } from "../facilities/FacilityCard";
 import {
   Buildings,
@@ -76,6 +77,7 @@ export function LandingPage() {
 
           {/* Auth Actions with Pill Architecture */}
           <div className="flex items-center gap-1 sm:gap-2 shrink-0">
+            <ThemeToggle className="hidden sm:inline-flex rounded-full min-h-[40px] sm:min-h-[44px] min-w-[40px] sm:min-w-[44px]" />
             <Button
               variant="ghost"
               size="sm"
@@ -377,6 +379,10 @@ export function LandingPage() {
           </div>
           
           <div className="flex flex-wrap items-center gap-6 text-zinc-400">
+            <ThemeToggle
+              showLabel
+              className="sm:hidden min-h-[40px] border-zinc-700 bg-zinc-800/70 text-zinc-200 hover:bg-zinc-800"
+            />
             <button
               onClick={() => setAuthView("login")}
               className="hover:text-emerald-400 transition-colors"

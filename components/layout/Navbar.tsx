@@ -24,6 +24,7 @@ import {
   House,
 } from "@phosphor-icons/react";
 import { RoleBadge } from "../ui/Badge";
+import { ThemeToggle } from "../ui/ThemeToggle";
 
 interface NavbarProps {
   isTabletCollapsed?: boolean;
@@ -311,6 +312,8 @@ export function Navbar({ isTabletCollapsed = true, onToggleTabletCollapse }: Nav
               <RoleBadge role={currentUser.role} />
             </div>
 
+            <ThemeToggle className="min-h-[38px] min-w-[38px]" />
+
             {/* Notification Bell Icon */}
             <div className="relative">
               <button
@@ -430,8 +433,9 @@ export function Navbar({ isTabletCollapsed = true, onToggleTabletCollapse }: Nav
             </button>
           </div>
 
-          {/* Right: Notification Icon + Profile Icon */}
-          <div className="flex items-center gap-1.5">
+          {/* Right: Theme Toggle + Notification Icon + Profile Icon */}
+          <div className="flex items-center gap-1">
+            <ThemeToggle className="border-transparent bg-transparent dark:bg-transparent" />
             {/* Notification Icon Button with Badge (Min 44px) */}
             <button
               onClick={() => handleNavClick("notifications")}
@@ -570,8 +574,9 @@ export function Navbar({ isTabletCollapsed = true, onToggleTabletCollapse }: Nav
               })}
             </nav>
 
-            {/* Mobile Sign Out */}
-            <div className="p-4 border-t border-zinc-200 dark:border-zinc-800 bg-zinc-50/80 dark:bg-zinc-900/60">
+            {/* Mobile Theme Toggle & Sign Out */}
+            <div className="p-4 border-t border-zinc-200 dark:border-zinc-800 bg-zinc-50/80 dark:bg-zinc-900/60 space-y-2">
+              <ThemeToggle showLabel className="w-full justify-center" />
               <button
                 onClick={() => {
                   setIsMobileDrawerOpen(false);

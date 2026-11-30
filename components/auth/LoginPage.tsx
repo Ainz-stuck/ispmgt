@@ -5,6 +5,7 @@ import { useApp } from "../../context/AppContext";
 import { useAuth } from "../../context/AuthContext";
 import { Button } from "../ui/Button";
 import { Input } from "../ui/Input";
+import { ThemeToggle } from "../ui/ThemeToggle";
 import {
   Buildings,
   Eye,
@@ -58,6 +59,8 @@ export function LoginPage() {
         <ArrowLeft size={16} weight="bold" />
         <span>Return to Landing</span>
       </button>
+
+      <ThemeToggle className="absolute top-6 right-6 rounded-full" />
 
       {/* Double-Bezel Hardware Auth Enclosure */}
       <div className="w-full max-w-md p-1.5 rounded-[2.25rem] bg-zinc-200/60 dark:bg-zinc-800/50 ring-1 ring-black/[0.05] dark:ring-white/[0.08] shadow-2xl transition-all duration-500 ease-[cubic-bezier(0.32,0.72,0,1)]">

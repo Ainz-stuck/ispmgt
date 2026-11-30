@@ -255,3 +255,11 @@ export function throwMappedRpcError(
 export function sanitizeWholeNumberInput(raw: string): string {
   return raw.replace(/\D/g, "").replace(/^0+(?=\d)/, "");
 }
+
+export const THEME_STORAGE_KEY = "unispace-theme";
+export type AppTheme = "light" | "dark";
+
+export function resolveInitialTheme(stored: string | null, prefersDark: boolean): AppTheme {
+  if (stored === "light" || stored === "dark") return stored;
+  return prefersDark ? "dark" : "light";
+}

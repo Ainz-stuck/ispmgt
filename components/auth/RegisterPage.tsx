@@ -5,6 +5,7 @@ import { useApp } from "../../context/AppContext";
 import { isInstitutionalRegistrationEmail } from "../../lib/rbac";
 import { Button } from "../ui/Button";
 import { Input, Select } from "../ui/Input";
+import { ThemeToggle } from "../ui/ThemeToggle";
 import {
   Buildings,
   Eye,
@@ -112,6 +113,8 @@ export function RegisterPage() {
         <ArrowLeft size={16} weight="bold" />
         <span>Return to Landing</span>
       </button>
+
+      <ThemeToggle className="absolute top-4 sm:top-6 right-4 sm:right-6 rounded-full" />
 
       {/* Double-Bezel Hardware Auth Enclosure */}
       <div className="w-full max-w-xl p-1 sm:p-1.5 rounded-[2rem] sm:rounded-[2.25rem] bg-zinc-200/60 dark:bg-zinc-800/50 ring-1 ring-black/[0.05] dark:ring-white/[0.08] shadow-2xl transition-all duration-500 ease-[cubic-bezier(0.32,0.72,0,1)] my-6 sm:my-10">

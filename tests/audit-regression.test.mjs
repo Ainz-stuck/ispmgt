@@ -19,6 +19,7 @@ import {
   getUpcomingFacilitySlots,
   MAX_FACILITY_IMAGE_BYTES,
   resolveProfileLoadOutcome,
+  resolveInitialTheme,
   safeFacilityImageSrc,
   sanitizeWholeNumberInput,
   slotOverlapsHour,
@@ -252,4 +253,12 @@ test("sanitizeWholeNumberInput allows clearing zero and strips leading zeros whe
   assert.equal(sanitizeWholeNumberInput("05"), "5");
   assert.equal(sanitizeWholeNumberInput("50"), "50");
   assert.equal(sanitizeWholeNumberInput("12a3e-"), "123");
+});
+
+test("resolveInitialTheme honors saved preference and falls back to OS preference", () => {
+  assert.equal(resolveInitialTheme("light", true), "light");
+  assert.equal(resolveInitialTheme("dark", false), "dark");
+  assert.equal(resolveInitialTheme(null, true), "dark");
+  assert.equal(resolveInitialTheme(null, false), "light");
+  assert.equal(resolveInitialTheme("invalid", true), "dark");
 });
