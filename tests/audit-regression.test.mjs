@@ -267,7 +267,8 @@ test("resolveInitialTheme honors saved preference and falls back to OS preferenc
 test("buildDepartmentOptions groups CHMSU programs cleanly and preserves legacy values", () => {
   const defaultOpts = buildDepartmentOptions();
   const groups = new Set(defaultOpts.map((o) => o.group).filter(Boolean));
-  assert.equal(groups.size, 8);
+  assert.equal(groups.size, 9);
+  assert.ok(defaultOpts.every((o) => !o.group || o.label !== o.group));
   assert.ok(defaultOpts.some((o) => o.value === "Bachelor of Science in Information Systems"));
   assert.ok(
     defaultOpts.some(

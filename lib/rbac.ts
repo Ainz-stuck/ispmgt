@@ -167,9 +167,19 @@ export function getRoleQueuePriority(role: UserRole): number {
 
 const CHMSU_DEPARTMENT_GROUPS: ReadonlyArray<readonly [string, readonly string[]]> = [
   [
-    "College of Arts and Sciences (CAS)",
+    "Colleges (General / Faculty & Staff)",
     [
       "College of Arts and Sciences (CAS)",
+      "College of Business Management and Accountancy (CBMA)",
+      "College of Computer Studies (CCS)",
+      "College of Education (COED)",
+      "College of Engineering (COE)",
+      "College of Industrial Technology (CIT)",
+    ],
+  ],
+  [
+    "College of Arts and Sciences (CAS)",
+    [
       "Bachelor of Arts in English Language",
       "Bachelor of Arts in Social Science",
       "Bachelor of Public Administration",
@@ -179,22 +189,15 @@ const CHMSU_DEPARTMENT_GROUPS: ReadonlyArray<readonly [string, readonly string[]
   ],
   [
     "College of Business Management and Accountancy (CBMA)",
-    [
-      "College of Business Management and Accountancy (CBMA)",
-      "Bachelor of Science in Hospitality Management",
-    ],
+    ["Bachelor of Science in Hospitality Management"],
   ],
   [
     "College of Computer Studies (CCS)",
-    [
-      "College of Computer Studies (CCS)",
-      "Bachelor of Science in Information Systems",
-    ],
+    ["Bachelor of Science in Information Systems"],
   ],
   [
     "College of Education (COED)",
     [
-      "College of Education (COED)",
       "Bachelor of Early Childhood Education (BECEd)",
       "Bachelor of Elementary Education (BEEd)",
       "Bachelor of Physical Education (BPEd)",
@@ -209,15 +212,11 @@ const CHMSU_DEPARTMENT_GROUPS: ReadonlyArray<readonly [string, readonly string[]
   ],
   [
     "College of Engineering (COE)",
-    [
-      "College of Engineering (COE)",
-      "Bachelor of Science in Civil Engineering",
-    ],
+    ["Bachelor of Science in Civil Engineering"],
   ],
   [
     "College of Industrial Technology (CIT)",
     [
-      "College of Industrial Technology (CIT)",
       "Bachelor of Industrial Technology (BIT) — Major in Apparel and Fashion Technology",
       "Bachelor of Industrial Technology (BIT) — Major in Architectural Drafting Technology",
       "Bachelor of Industrial Technology (BIT) — Major in Automotive Technology",
