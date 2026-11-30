@@ -14,6 +14,9 @@ import {
   RequestedResource,
   ApprovalLog,
   SystemNotification,
+  BorrowerType,
+  BorrowStatus,
+  EquipmentBorrowRecord,
 } from "../types";
 
 export { checkTimeConflict };
@@ -1160,4 +1163,126 @@ export async function clearReadNotifications(
       throw error;
     }
   }
+}
+
+// ==========================================
+// Separate Data Store: equipment_store.borrowers
+// ==========================================
+
+type BorrowRow = Database["public"]["Functions"]["get_equipment_borrowers"]["Returns"][number];
+
+function mapBorrowRow(row: BorrowRow): EquipmentBorrowRecord {
+  return {
+    id: row.id,
+    borrowCode: row.borrow_code,
+    userId: row.user_id || undefined,
+    borrowerName: row.borrower_name,
+    borrowerType: row.borrower_type as BorrowerType,
+    borrowerIdNumber: row.borrower_id_number || "",
+    department: row.department || "",
+    resourceId: row.resource_id || undefined,
+    resourceName: row.resource_name,
+    quantity: row.quantity,
+    purpose: row.purpose || "",
+    borrowDate: row.borrow_date,
+    dueDate: row.due_date,
+    status: row.status as BorrowStatus,
+    approvedBy: row.approved_by || undefined,
+    borrowedAt: row.borrowed_at
+      ? row.borrowed_at.replace("T", " ").substring(0, 16)
+      : undefined,
+    returnedAt: row.returned_at
+      ? row.returned_at.replace("T", " ").substring(0, 16)
+      : undefined,
+    notes: row.notes || undefined,
+    createdAt: row.created_at.replace("T", " ").substring(0, 16),
+  };
+}
+
+export async function fetchEquipmentBorrowers(): Promise<EquipmentBorrowRecord[]> {
+  const { data, error } = await supabase.rpc("get_equipment_borrowers");
+  if (error) throwMappedRpcError(error);
+  return (data || []).map(mapBorrowRow);
+}
+
+export async function createEquipmentBorrowRecord(input: {
+  borrowerName: string;
+  borrowerType: BorrowerType;
+  borrowerIdNumber: string;
+  department: string;
+  resourceId: string;
+  quantity: number;
+  purpose: string;
+  borrowDate: string;
+  dueDate: string;
+  notes?: string;
+}): Promise<EquipmentBorrowRecord> {
+  const id = newId("eb");
+  const suffix =
+    typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
+      ? crypto.randomUUID().replace(/-/g, "").slice(0, 6).toUpperCase()
+      : Math.floor(100000 + Math.random() * 900000).toString();
+  const borrowCode = `EB-${suffix}`;
+
+  const { data, error } = await supabase.rpc("create_equipment_borrow_tx", {
+    p_id: id,
+    p_borrow_code: borrowCode,
+    p_borrower_name: input.borrowerName.trim(),
+    p_borrower_type: input.borrowerType,
+    p_borrower_id_number: input.borrowerIdNumber.trim(),
+    p_department: input.department.trim(),
+    p_resource_id: input.resourceId,
+    p_quantity: Math.max(1, Math.floor(input.quantity)),
+    p_purpose: input.purpose.trim(),
+    p_borrow_date: input.borrowDate,
+    p_due_date: input.dueDate,
+    p_notes: (input.notes || "").trim(),
+  });
+
+  if (error) throwMappedRpcError(error);
+  const created = (data || [])[0];
+  if (!created) {
+    throw new Error("Equipment borrow record was not returned by database.");
+  }
+  return mapBorrowRow(created);
+}
+
+export async function approveEquipmentBorrowRecord(
+  borrowId: string,
+  notes?: string
+): Promise<void> {
+  const { error } = await supabase.rpc("approve_equipment_borrow_tx", {
+    p_borrow_id: borrowId,
+    p_notes: notes?.trim() || null,
+  });
+  if (error) throwMappedRpcError(error);
+}
+
+export async function returnEquipmentBorrowRecord(
+  borrowId: string,
+  notes?: string
+): Promise<void> {
+  const { error } = await supabase.rpc("return_equipment_borrow_tx", {
+    p_borrow_id: borrowId,
+    p_notes: notes?.trim() || null,
+  });
+  if (error) throwMappedRpcError(error);
+}
+
+export async function rejectEquipmentBorrowRecord(
+  borrowId: string,
+  notes?: string
+): Promise<void> {
+  const { error } = await supabase.rpc("reject_equipment_borrow_tx", {
+    p_borrow_id: borrowId,
+    p_notes: notes?.trim() || null,
+  });
+  if (error) throwMappedRpcError(error);
+}
+
+export async function deleteEquipmentBorrowRecord(borrowId: string): Promise<void> {
+  const { error } = await supabase.rpc("delete_equipment_borrow_tx", {
+    p_borrow_id: borrowId,
+  });
+  if (error) throwMappedRpcError(error);
 }

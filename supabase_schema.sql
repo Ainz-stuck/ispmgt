@@ -21,6 +21,12 @@ DROP FUNCTION IF EXISTS public.admin_update_user_access_tx(UUID, TEXT, TEXT, TEX
 DROP FUNCTION IF EXISTS public.admin_update_facility_tx(TEXT, JSONB, TEXT, TEXT, TEXT);
 DROP FUNCTION IF EXISTS public.delete_resource_tx(TEXT, TEXT);
 DROP FUNCTION IF EXISTS public.create_resource_tx(TEXT, TEXT, TEXT, TEXT, INT, INT, TEXT, TEXT, TEXT);
+DROP FUNCTION IF EXISTS public.get_equipment_borrowers();
+DROP FUNCTION IF EXISTS public.create_equipment_borrow_tx(TEXT, TEXT, TEXT, TEXT, TEXT, TEXT, TEXT, INT, TEXT, DATE, DATE, TEXT);
+DROP FUNCTION IF EXISTS public.approve_equipment_borrow_tx(TEXT, TEXT);
+DROP FUNCTION IF EXISTS public.return_equipment_borrow_tx(TEXT, TEXT);
+DROP FUNCTION IF EXISTS public.reject_equipment_borrow_tx(TEXT, TEXT);
+DROP FUNCTION IF EXISTS public.delete_equipment_borrow_tx(TEXT);
 
 -- 1. Profiles table
 CREATE TABLE IF NOT EXISTS public.profiles (
@@ -1380,6 +1386,407 @@ BEGIN
     now(),
     'Created ' || p_name || ' (' || p_available_quantity::TEXT || '/' || p_total_quantity::TEXT || ' ' || p_unit || ', ' || p_condition || ').'
   );
+END;
+$$;
+
+-- 9. Separate Data Store: Equipment Borrowers (Faculty, Staff, Students)
+CREATE SCHEMA IF NOT EXISTS equipment_store;
+GRANT USAGE ON SCHEMA equipment_store TO authenticated;
+
+CREATE TABLE IF NOT EXISTS equipment_store.borrowers (
+  id TEXT PRIMARY KEY,
+  borrow_code TEXT NOT NULL UNIQUE,
+  user_id UUID REFERENCES public.profiles(id) ON DELETE SET NULL,
+  borrower_name TEXT NOT NULL,
+  borrower_type TEXT NOT NULL CHECK (borrower_type IN ('STUDENT', 'FACULTY', 'STAFF')),
+  borrower_id_number TEXT NOT NULL DEFAULT '',
+  department TEXT NOT NULL DEFAULT '',
+  resource_id TEXT REFERENCES public.resources(id) ON DELETE SET NULL,
+  resource_name TEXT NOT NULL,
+  quantity INT NOT NULL CHECK (quantity >= 1),
+  purpose TEXT NOT NULL DEFAULT '',
+  borrow_date DATE NOT NULL,
+  due_date DATE NOT NULL,
+  status TEXT NOT NULL DEFAULT 'PENDING' CHECK (status IN ('PENDING', 'BORROWED', 'RETURNED', 'REJECTED')),
+  approved_by TEXT,
+  borrowed_at TIMESTAMPTZ,
+  returned_at TIMESTAMPTZ,
+  notes TEXT,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+CREATE INDEX IF NOT EXISTS idx_equipment_borrowers_status_date
+  ON equipment_store.borrowers (status, borrow_date DESC);
+
+GRANT SELECT, INSERT, UPDATE, DELETE ON equipment_store.borrowers TO authenticated;
+ALTER TABLE equipment_store.borrowers ENABLE ROW LEVEL SECURITY;
+
+DROP POLICY IF EXISTS "Borrowers view own equipment loans" ON equipment_store.borrowers;
+CREATE POLICY "Borrowers view own equipment loans"
+  ON equipment_store.borrowers FOR SELECT
+  TO authenticated
+  USING ((SELECT auth.uid()) = user_id OR public.is_admin());
+
+DROP POLICY IF EXISTS "Users request own equipment borrow" ON equipment_store.borrowers;
+CREATE POLICY "Users request own equipment borrow"
+  ON equipment_store.borrowers FOR INSERT
+  TO authenticated
+  WITH CHECK (
+    public.is_admin()
+    OR ((SELECT auth.uid()) = user_id AND public.is_active_user() AND status = 'PENDING')
+  );
+
+DROP POLICY IF EXISTS "Admins manage equipment borrowers" ON equipment_store.borrowers;
+CREATE POLICY "Admins manage equipment borrowers"
+  ON equipment_store.borrowers FOR UPDATE
+  TO authenticated
+  USING (public.is_admin())
+  WITH CHECK (public.is_admin());
+
+DROP POLICY IF EXISTS "Borrowers or admins delete equipment loans" ON equipment_store.borrowers;
+CREATE POLICY "Borrowers or admins delete equipment loans"
+  ON equipment_store.borrowers FOR DELETE
+  TO authenticated
+  USING (
+    public.is_admin()
+    OR ((SELECT auth.uid()) = user_id AND status = 'PENDING' AND public.is_active_user())
+  );
+
+CREATE OR REPLACE FUNCTION public.get_equipment_borrowers()
+RETURNS TABLE (
+  id TEXT,
+  borrow_code TEXT,
+  user_id UUID,
+  borrower_name TEXT,
+  borrower_type TEXT,
+  borrower_id_number TEXT,
+  department TEXT,
+  resource_id TEXT,
+  resource_name TEXT,
+  quantity INT,
+  purpose TEXT,
+  borrow_date DATE,
+  due_date DATE,
+  status TEXT,
+  approved_by TEXT,
+  borrowed_at TIMESTAMPTZ,
+  returned_at TIMESTAMPTZ,
+  notes TEXT,
+  created_at TIMESTAMPTZ
+)
+LANGUAGE sql
+STABLE
+SECURITY INVOKER
+SET search_path = ''
+AS $$
+  SELECT
+    b.id, b.borrow_code, b.user_id, b.borrower_name, b.borrower_type,
+    b.borrower_id_number, b.department, b.resource_id, b.resource_name,
+    b.quantity, b.purpose, b.borrow_date, b.due_date, b.status,
+    b.approved_by, b.borrowed_at, b.returned_at, b.notes, b.created_at
+  FROM equipment_store.borrowers b
+  ORDER BY b.created_at DESC
+  LIMIT 300;
+$$;
+
+CREATE OR REPLACE FUNCTION public.create_equipment_borrow_tx(
+  p_id TEXT,
+  p_borrow_code TEXT,
+  p_borrower_name TEXT,
+  p_borrower_type TEXT,
+  p_borrower_id_number TEXT,
+  p_department TEXT,
+  p_resource_id TEXT,
+  p_quantity INT,
+  p_purpose TEXT,
+  p_borrow_date DATE,
+  p_due_date DATE,
+  p_notes TEXT
+)
+RETURNS TABLE (
+  id TEXT,
+  borrow_code TEXT,
+  user_id UUID,
+  borrower_name TEXT,
+  borrower_type TEXT,
+  borrower_id_number TEXT,
+  department TEXT,
+  resource_id TEXT,
+  resource_name TEXT,
+  quantity INT,
+  purpose TEXT,
+  borrow_date DATE,
+  due_date DATE,
+  status TEXT,
+  approved_by TEXT,
+  borrowed_at TIMESTAMPTZ,
+  returned_at TIMESTAMPTZ,
+  notes TEXT,
+  created_at TIMESTAMPTZ
+)
+LANGUAGE plpgsql
+SECURITY INVOKER
+SET search_path = ''
+AS $$
+DECLARE
+  v_uid UUID := (SELECT auth.uid());
+  v_actor RECORD;
+  v_res RECORD;
+  v_is_admin BOOLEAN;
+  v_status TEXT;
+  v_borrower_name TEXT;
+  v_borrower_type TEXT;
+  v_borrower_id TEXT;
+  v_dept TEXT;
+BEGIN
+  IF v_uid IS NULL THEN
+    RAISE EXCEPTION 'FORBIDDEN: Authentication required.';
+  END IF;
+
+  SELECT p.name, p.role, p.status, p.student_or_employee_id, p.department
+  INTO v_actor
+  FROM public.profiles p
+  WHERE p.id = v_uid;
+
+  IF NOT FOUND OR v_actor.status <> 'ACTIVE' THEN
+    RAISE EXCEPTION 'FORBIDDEN: Account suspended or profile missing.';
+  END IF;
+
+  IF p_quantity IS NULL OR p_quantity < 1 THEN
+    RAISE EXCEPTION 'VALIDATION_ERROR: Borrow quantity must be at least 1.';
+  END IF;
+  IF p_due_date < p_borrow_date THEN
+    RAISE EXCEPTION 'VALIDATION_ERROR: Due date cannot be earlier than borrow date.';
+  END IF;
+
+  v_is_admin := public.is_admin();
+
+  IF v_is_admin THEN
+    SELECT r.id, r.name, r.available_quantity, r.condition
+    INTO v_res
+    FROM public.resources r
+    WHERE r.id = p_resource_id
+    FOR UPDATE;
+  ELSE
+    SELECT r.id, r.name, r.available_quantity, r.condition
+    INTO v_res
+    FROM public.resources r
+    WHERE r.id = p_resource_id;
+  END IF;
+
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'VALIDATION_ERROR: Selected equipment item no longer exists.';
+  END IF;
+  IF v_res.condition = 'UNDER_REPAIR' THEN
+    RAISE EXCEPTION 'VALIDATION_ERROR: % is currently under repair.', v_res.name;
+  END IF;
+  IF v_res.available_quantity < p_quantity THEN
+    RAISE EXCEPTION 'VALIDATION_ERROR: Insufficient stock for % (requested %, available %).',
+      v_res.name, p_quantity, v_res.available_quantity;
+  END IF;
+
+  IF v_is_admin THEN
+    IF NULLIF(BTRIM(COALESCE(p_borrower_name, '')), '') IS NULL THEN
+      RAISE EXCEPTION 'VALIDATION_ERROR: Borrower name is required.';
+    END IF;
+    IF p_borrower_type NOT IN ('STUDENT', 'FACULTY', 'STAFF') THEN
+      RAISE EXCEPTION 'VALIDATION_ERROR: Borrower role must be STUDENT, FACULTY, or STAFF.';
+    END IF;
+    v_borrower_name := BTRIM(p_borrower_name);
+    v_borrower_type := p_borrower_type;
+    v_borrower_id := BTRIM(COALESCE(p_borrower_id_number, ''));
+    v_dept := BTRIM(COALESCE(p_department, ''));
+    v_status := 'BORROWED';
+
+    UPDATE public.resources
+    SET available_quantity = available_quantity - p_quantity
+    WHERE public.resources.id = p_resource_id;
+  ELSE
+    v_borrower_name := v_actor.name;
+    v_borrower_type := CASE WHEN v_actor.role = 'FACULTY' THEN 'FACULTY' ELSE 'STUDENT' END;
+    v_borrower_id := v_actor.student_or_employee_id;
+    v_dept := v_actor.department;
+    v_status := 'PENDING';
+  END IF;
+
+  RETURN QUERY
+  INSERT INTO equipment_store.borrowers (
+    id, borrow_code, user_id, borrower_name, borrower_type, borrower_id_number,
+    department, resource_id, resource_name, quantity, purpose, borrow_date,
+    due_date, status, approved_by, borrowed_at, notes
+  ) VALUES (
+    p_id, p_borrow_code,
+    CASE WHEN v_is_admin THEN NULL ELSE v_uid END,
+    v_borrower_name, v_borrower_type, v_borrower_id,
+    v_dept, v_res.id, v_res.name, p_quantity,
+    COALESCE(p_purpose, ''), p_borrow_date, p_due_date, v_status,
+    CASE WHEN v_is_admin THEN v_actor.name ELSE NULL END,
+    CASE WHEN v_is_admin THEN now() ELSE NULL END,
+    NULLIF(BTRIM(COALESCE(p_notes, '')), '')
+  )
+  RETURNING *;
+END;
+$$;
+
+CREATE OR REPLACE FUNCTION public.approve_equipment_borrow_tx(
+  p_borrow_id TEXT,
+  p_notes TEXT DEFAULT NULL
+)
+RETURNS VOID
+LANGUAGE plpgsql
+SECURITY INVOKER
+SET search_path = ''
+AS $$
+DECLARE
+  v_uid UUID := (SELECT auth.uid());
+  v_actor RECORD;
+  v_row equipment_store.borrowers%ROWTYPE;
+  v_res RECORD;
+BEGIN
+  IF NOT public.is_admin() THEN
+    RAISE EXCEPTION 'FORBIDDEN: Only active Facility Administrators can approve equipment loans.';
+  END IF;
+
+  SELECT name INTO v_actor FROM public.profiles WHERE id = v_uid;
+
+  SELECT * INTO v_row FROM equipment_store.borrowers WHERE id = p_borrow_id FOR UPDATE;
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'Borrower record not found.';
+  END IF;
+  IF v_row.status <> 'PENDING' THEN
+    RAISE EXCEPTION 'Request is no longer pending (current status: %).', v_row.status;
+  END IF;
+
+  SELECT id, name, available_quantity, condition
+  INTO v_res
+  FROM public.resources
+  WHERE id = v_row.resource_id
+  FOR UPDATE;
+
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'Equipment item no longer exists.';
+  END IF;
+  IF v_res.condition = 'UNDER_REPAIR' THEN
+    RAISE EXCEPTION 'VALIDATION_ERROR: % is currently under repair.', v_res.name;
+  END IF;
+  IF v_res.available_quantity < v_row.quantity THEN
+    RAISE EXCEPTION 'VALIDATION_ERROR: Insufficient stock for % (requested %, available %).',
+      v_res.name, v_row.quantity, v_res.available_quantity;
+  END IF;
+
+  UPDATE public.resources
+  SET available_quantity = available_quantity - v_row.quantity
+  WHERE id = v_row.resource_id;
+
+  UPDATE equipment_store.borrowers
+  SET status = 'BORROWED',
+      approved_by = v_actor.name,
+      borrowed_at = now(),
+      notes = COALESCE(NULLIF(BTRIM(COALESCE(p_notes, '')), ''), notes)
+  WHERE id = p_borrow_id;
+END;
+$$;
+
+CREATE OR REPLACE FUNCTION public.return_equipment_borrow_tx(
+  p_borrow_id TEXT,
+  p_notes TEXT DEFAULT NULL
+)
+RETURNS VOID
+LANGUAGE plpgsql
+SECURITY INVOKER
+SET search_path = ''
+AS $$
+DECLARE
+  v_row equipment_store.borrowers%ROWTYPE;
+BEGIN
+  IF NOT public.is_admin() THEN
+    RAISE EXCEPTION 'FORBIDDEN: Only active Facility Administrators can mark equipment returned.';
+  END IF;
+
+  SELECT * INTO v_row FROM equipment_store.borrowers WHERE id = p_borrow_id FOR UPDATE;
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'Borrower record not found.';
+  END IF;
+  IF v_row.status <> 'BORROWED' THEN
+    RAISE EXCEPTION 'Only currently borrowed items can be marked returned (current status: %).', v_row.status;
+  END IF;
+
+  IF v_row.resource_id IS NOT NULL THEN
+    UPDATE public.resources
+    SET available_quantity = LEAST(total_quantity, available_quantity + v_row.quantity)
+    WHERE id = v_row.resource_id;
+  END IF;
+
+  UPDATE equipment_store.borrowers
+  SET status = 'RETURNED',
+      returned_at = now(),
+      notes = COALESCE(NULLIF(BTRIM(COALESCE(p_notes, '')), ''), notes)
+  WHERE id = p_borrow_id;
+END;
+$$;
+
+CREATE OR REPLACE FUNCTION public.reject_equipment_borrow_tx(
+  p_borrow_id TEXT,
+  p_notes TEXT DEFAULT NULL
+)
+RETURNS VOID
+LANGUAGE plpgsql
+SECURITY INVOKER
+SET search_path = ''
+AS $$
+DECLARE
+  v_uid UUID := (SELECT auth.uid());
+  v_actor RECORD;
+  v_row equipment_store.borrowers%ROWTYPE;
+BEGIN
+  IF NOT public.is_admin() THEN
+    RAISE EXCEPTION 'FORBIDDEN: Only active Facility Administrators can reject equipment loans.';
+  END IF;
+
+  SELECT name INTO v_actor FROM public.profiles WHERE id = v_uid;
+
+  SELECT * INTO v_row FROM equipment_store.borrowers WHERE id = p_borrow_id FOR UPDATE;
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'Borrower record not found.';
+  END IF;
+  IF v_row.status <> 'PENDING' THEN
+    RAISE EXCEPTION 'Request is no longer pending (current status: %).', v_row.status;
+  END IF;
+
+  UPDATE equipment_store.borrowers
+  SET status = 'REJECTED',
+      approved_by = v_actor.name,
+      notes = COALESCE(NULLIF(BTRIM(COALESCE(p_notes, '')), ''), notes)
+  WHERE id = p_borrow_id;
+END;
+$$;
+
+CREATE OR REPLACE FUNCTION public.delete_equipment_borrow_tx(
+  p_borrow_id TEXT
+)
+RETURNS VOID
+LANGUAGE plpgsql
+SECURITY INVOKER
+SET search_path = ''
+AS $$
+DECLARE
+  v_row equipment_store.borrowers%ROWTYPE;
+BEGIN
+  SELECT * INTO v_row FROM equipment_store.borrowers WHERE id = p_borrow_id FOR UPDATE;
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'Unable to delete borrower record (missing permissions or already removed).';
+  END IF;
+
+  IF v_row.status = 'BORROWED' AND public.is_admin() AND v_row.resource_id IS NOT NULL THEN
+    UPDATE public.resources
+    SET available_quantity = LEAST(total_quantity, available_quantity + v_row.quantity)
+    WHERE id = v_row.resource_id;
+  END IF;
+
+  DELETE FROM equipment_store.borrowers WHERE id = p_borrow_id;
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'Unable to delete borrower record (missing permissions or already removed).';
+  END IF;
 END;
 $$;
 

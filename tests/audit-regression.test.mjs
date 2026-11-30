@@ -290,4 +290,8 @@ test("buildDepartmentOptions groups CHMSU programs cleanly and preserves legacy 
     withKnown.filter((o) => o.value === "College of Computer Studies (CCS)").length,
     1
   );
+  assert.equal(hasPermission("STUDENT", "BORROW_CREATE"), true);
+  assert.equal(hasPermission("STUDENT", "BORROW_MANAGE"), false);
+  assert.equal(hasPermission("FACULTY", "BORROW_CREATE"), true);
+  assert.equal(hasPermission("ADMINISTRATOR", "BORROW_MANAGE"), true);
 });

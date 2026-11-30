@@ -243,6 +243,65 @@ async function testIntegration() {
     assert.equal(remainingRows?.length ?? 0, 0);
     console.log("✓ delete_reservation_tx removed both test reservations");
 
+    console.log("7. Verifying separate equipment_store.borrowers RPC lifecycle...");
+    const { data: availResList } = await studentClient
+      .from("resources")
+      .select("id, name, available_quantity, condition")
+      .neq("condition", "UNDER_REPAIR")
+      .gt("available_quantity", 0)
+      .limit(1);
+    const borrowItem = availResList?.[0];
+    if (borrowItem) {
+      const borrowId = `int-eb-${runTag}`;
+      const { error: ebCreateErr } = await studentClient.rpc("create_equipment_borrow_tx", {
+        p_id: borrowId,
+        p_borrow_code: `EB-INT-${runTag.slice(-4)}`,
+        p_borrower_name: "Integration Student",
+        p_borrower_type: "STUDENT",
+        p_borrower_id_number: "INT-001",
+        p_department: "College of Computer Studies (CCS)",
+        p_resource_id: borrowItem.id,
+        p_quantity: 1,
+        p_purpose: "Automated equipment_store test",
+        p_borrow_date: testDate,
+        p_due_date: testDate,
+        p_notes: "",
+      });
+      if (ebCreateErr) throw new Error(`create_equipment_borrow_tx failed: ${ebCreateErr.message}`);
+
+      const { error: ebApproveErr } = await adminClient.rpc("approve_equipment_borrow_tx", {
+        p_borrow_id: borrowId,
+        p_notes: "Approved in integration test",
+      });
+      if (ebApproveErr) throw new Error(`approve_equipment_borrow_tx failed: ${ebApproveErr.message}`);
+
+      const { data: afterBorrowRes } = await adminClient
+        .from("resources")
+        .select("available_quantity")
+        .eq("id", borrowItem.id)
+        .single();
+      assert.equal(afterBorrowRes?.available_quantity, borrowItem.available_quantity - 1);
+
+      const { error: ebReturnErr } = await adminClient.rpc("return_equipment_borrow_tx", {
+        p_borrow_id: borrowId,
+        p_notes: "Returned in integration test",
+      });
+      if (ebReturnErr) throw new Error(`return_equipment_borrow_tx failed: ${ebReturnErr.message}`);
+
+      const { data: afterReturnRes } = await adminClient
+        .from("resources")
+        .select("available_quantity")
+        .eq("id", borrowItem.id)
+        .single();
+      assert.equal(afterReturnRes?.available_quantity, borrowItem.available_quantity);
+
+      const { error: ebDelErr } = await adminClient.rpc("delete_equipment_borrow_tx", {
+        p_borrow_id: borrowId,
+      });
+      if (ebDelErr) throw new Error(`delete_equipment_borrow_tx failed: ${ebDelErr.message}`);
+      console.log("✓ equipment_store.borrowers create -> approve -> return -> delete passed");
+    }
+
     console.log("\n>>> ALL SUPABASE INTEGRATION & RPC TESTS PASSED PERFECTLY! <<<");
   } finally {
     await studentClient.auth.signOut().catch(() => {});

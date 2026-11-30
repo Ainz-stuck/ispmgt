@@ -2,9 +2,20 @@
 
 import React, { useState } from "react";
 import { useApp } from "../../context/AppContext";
-import { hasPermission } from "../../lib/rbac";
+import {
+  buildDepartmentOptions,
+  getCampusDateYMD,
+  hasPermission,
+} from "../../lib/rbac";
 import { sanitizeWholeNumberInput } from "../../lib/utils";
-import { FacilityId, ResourceCategory, ResourceCondition, ResourceItem } from "../../types";
+import {
+  BorrowerType,
+  BorrowStatus,
+  FacilityId,
+  ResourceCategory,
+  ResourceCondition,
+  ResourceItem,
+} from "../../types";
 import { Card, CardHeader, CardBody } from "../ui/Card";
 import { Button } from "../ui/Button";
 import { Modal } from "../ui/Modal";
@@ -23,6 +34,12 @@ export function ResourcesView() {
     createResource,
     updateResource,
     deleteResource,
+    equipmentBorrowers,
+    createEquipmentBorrow,
+    approveEquipmentBorrow,
+    returnEquipmentBorrow,
+    rejectEquipmentBorrow,
+    deleteEquipmentBorrow,
     currentUser,
   } = useApp();
 
@@ -40,7 +57,26 @@ export function ResourcesView() {
   const [saveError, setSaveError] = useState<string | null>(null);
   const [deleteError, setDeleteError] = useState<string | null>(null);
 
+  // Equipment Borrowers State (equipment_store.borrowers)
+  const [borrowFilter, setBorrowFilter] = useState<"ALL" | BorrowStatus>("ALL");
+  const [borrowActionError, setBorrowActionError] = useState<string | null>(null);
+  const [borrowBusyId, setBorrowBusyId] = useState<string | null>(null);
+  const [isBorrowModalOpen, setIsBorrowModalOpen] = useState(false);
+  const [borrowerName, setBorrowerName] = useState("");
+  const [borrowerType, setBorrowerType] = useState<BorrowerType>("STUDENT");
+  const [borrowerIdNumber, setBorrowerIdNumber] = useState("");
+  const [borrowerDept, setBorrowerDept] = useState("");
+  const [borrowResourceId, setBorrowResourceId] = useState("");
+  const [borrowQty, setBorrowQty] = useState("1");
+  const [borrowPurpose, setBorrowPurpose] = useState("");
+  const [borrowDate, setBorrowDate] = useState(() => getCampusDateYMD());
+  const [dueDate, setDueDate] = useState(() => getCampusDateYMD());
+  const [borrowError, setBorrowError] = useState<string | null>(null);
+  const [isSubmittingBorrow, setIsSubmittingBorrow] = useState(false);
+
   const isAdmin = hasPermission(currentUser.role, "RESOURCE_MANAGE");
+  const canBorrow = hasPermission(currentUser.role, "BORROW_CREATE");
+  const canManageBorrowers = hasPermission(currentUser.role, "BORROW_MANAGE");
 
   const handleOpenCreate = () => {
     setSelectedResource(null);
@@ -125,6 +161,99 @@ export function ResourcesView() {
     setResourceToDelete(null);
   };
 
+  const borrowableResources = resources.filter(
+    (r) => r.condition !== "UNDER_REPAIR" && r.availableQuantity > 0
+  );
+
+  const handleOpenBorrow = () => {
+    const today = getCampusDateYMD();
+    const firstItem = borrowableResources[0] || resources[0];
+    setBorrowResourceId(firstItem?.id || "");
+    setBorrowQty("1");
+    setBorrowPurpose("");
+    setBorrowDate(today);
+    setDueDate(today);
+    setBorrowError(null);
+    if (isAdmin) {
+      setBorrowerName("");
+      setBorrowerType("FACULTY");
+      setBorrowerIdNumber("");
+      setBorrowerDept("");
+    } else {
+      setBorrowerName(currentUser.name);
+      setBorrowerType(currentUser.role === "FACULTY" ? "FACULTY" : "STUDENT");
+      setBorrowerIdNumber(currentUser.studentOrEmployeeId);
+      setBorrowerDept(currentUser.department);
+    }
+    setIsBorrowModalOpen(true);
+  };
+
+  const selectedBorrowResource = resources.find((r) => r.id === borrowResourceId);
+
+  const handleSubmitBorrow = async () => {
+    if (isSubmittingBorrow) return;
+    if (!borrowResourceId || !selectedBorrowResource) {
+      setBorrowError("Please select an equipment item.");
+      return;
+    }
+    if (isAdmin && !borrowerName.trim()) {
+      setBorrowError("Borrower name is required.");
+      return;
+    }
+    const parsedQty = borrowQty ? Number(borrowQty) : 0;
+    if (!borrowQty || !Number.isFinite(parsedQty) || parsedQty < 1) {
+      setBorrowError("Borrow quantity must be at least 1.");
+      return;
+    }
+    if (parsedQty > selectedBorrowResource.availableQuantity) {
+      setBorrowError(
+        `Only ${selectedBorrowResource.availableQuantity} ${selectedBorrowResource.unit} available.`
+      );
+      return;
+    }
+    if (!borrowDate || !dueDate || dueDate < borrowDate) {
+      setBorrowError("Due date must be on or after the borrow date.");
+      return;
+    }
+
+    setIsSubmittingBorrow(true);
+    setBorrowError(null);
+    const res = await createEquipmentBorrow({
+      borrowerName,
+      borrowerType,
+      borrowerIdNumber,
+      department: borrowerDept,
+      resourceId: borrowResourceId,
+      quantity: parsedQty,
+      purpose: borrowPurpose,
+      borrowDate,
+      dueDate,
+    });
+    setIsSubmittingBorrow(false);
+    if (!res.success) {
+      setBorrowError(res.error || "Failed to save borrow record.");
+      return;
+    }
+    setIsBorrowModalOpen(false);
+  };
+
+  const runRowBorrowAction = async (
+    borrowId: string,
+    fn: () => Promise<{ success: boolean; error?: string }>
+  ) => {
+    setBorrowBusyId(borrowId);
+    setBorrowActionError(null);
+    const res = await fn();
+    setBorrowBusyId(null);
+    if (!res.success && res.error) {
+      setBorrowActionError(res.error);
+    }
+  };
+
+  const filteredBorrowers = equipmentBorrowers.filter(
+    (b) => borrowFilter === "ALL" || b.status === borrowFilter
+  );
+
   return (
     <div className="space-y-6 pb-16">
       {/* Header */}
@@ -138,23 +267,37 @@ export function ResourcesView() {
           </p>
         </div>
 
-        {isAdmin && (
-          <div className="flex flex-wrap items-center gap-2.5">
-            <div className="text-xs px-3 py-1.5 rounded-lg bg-emerald-100 text-[#0F5132] font-semibold flex items-center gap-1.5">
-              <CheckCircle size={15} weight="fill" />
-              <span>Admin Inventory Management Active</span>
-            </div>
+        <div className="flex flex-wrap items-center gap-2.5">
+          {canBorrow && (
             <Button
-              variant="primary"
+              variant={isAdmin ? "secondary" : "primary"}
               size="sm"
-              onClick={handleOpenCreate}
+              onClick={handleOpenBorrow}
+              disabled={borrowableResources.length === 0}
               icon={<PlusCircle size={15} weight="bold" />}
               className="min-h-[44px] sm:min-h-[36px]"
             >
-              Add Equipment
+              {isAdmin ? "Log Borrower" : "Borrow Equipment"}
             </Button>
-          </div>
-        )}
+          )}
+          {isAdmin && (
+            <>
+              <div className="text-xs px-3 py-1.5 rounded-lg bg-emerald-100 text-[#0F5132] font-semibold flex items-center gap-1.5">
+                <CheckCircle size={15} weight="fill" />
+                <span>Admin Inventory Management Active</span>
+              </div>
+              <Button
+                variant="primary"
+                size="sm"
+                onClick={handleOpenCreate}
+                icon={<PlusCircle size={15} weight="bold" />}
+                className="min-h-[44px] sm:min-h-[36px]"
+              >
+                Add Equipment
+              </Button>
+            </>
+          )}
+        </div>
       </div>
 
       {/* Resource Inventory Cards */}
@@ -266,6 +409,177 @@ export function ResourcesView() {
           );
         })}
       </div>
+
+      {/* Separate Data Store: Equipment Borrowers (equipment_store.borrowers) */}
+      <Card>
+        <CardHeader className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div>
+            <h2 className="text-base sm:text-lg font-bold text-zinc-900 dark:text-zinc-100">
+              Equipment Borrowers (Faculty, Staff &amp; Students)
+            </h2>
+            <p className="text-xs text-zinc-500">
+              {canManageBorrowers
+                ? "Tracks standalone equipment loans stored in equipment_store.borrowers."
+                : "Your equipment borrow requests and active loans."}
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center gap-1.5">
+            {(["ALL", "PENDING", "BORROWED", "RETURNED"] as const).map((status) => (
+              <button
+                key={status}
+                type="button"
+                onClick={() => setBorrowFilter(status)}
+                className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold border transition-colors ${
+                  borrowFilter === status
+                    ? "bg-[#0F5132] text-white border-[#0F5132]"
+                    : "bg-white dark:bg-zinc-900 text-zinc-600 dark:text-zinc-300 border-zinc-200 dark:border-zinc-700 hover:bg-zinc-50 dark:hover:bg-zinc-800"
+                }`}
+              >
+                {status === "ALL" ? "All" : status.charAt(0) + status.slice(1).toLowerCase()}
+              </button>
+            ))}
+          </div>
+        </CardHeader>
+        <CardBody className="space-y-3">
+          {borrowActionError && (
+            <div
+              role="alert"
+              className="p-3 rounded-xl bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800 text-xs text-rose-800 dark:text-rose-200 font-medium"
+            >
+              {borrowActionError}
+            </div>
+          )}
+
+          {filteredBorrowers.length === 0 ? (
+            <div className="py-8 text-center text-xs text-zinc-500">
+              No equipment borrower records match this filter yet.
+            </div>
+          ) : (
+            <div className="overflow-x-auto">
+              <table className="w-full text-left text-xs border-collapse">
+                <thead>
+                  <tr className="border-b border-zinc-200 dark:border-zinc-800 text-[10px] uppercase tracking-wider text-zinc-500">
+                    <th className="py-2.5 pr-3">Borrower</th>
+                    <th className="py-2.5 px-3">Equipment &amp; Qty</th>
+                    <th className="py-2.5 px-3">Dates</th>
+                    <th className="py-2.5 px-3">Status</th>
+                    <th className="py-2.5 pl-3 text-right">Actions</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-zinc-100 dark:divide-zinc-800/80">
+                  {filteredBorrowers.map((b) => {
+                    const isBusy = borrowBusyId === b.id;
+                    const isOwnerPending =
+                      b.status === "PENDING" && b.userId === currentUser.id;
+                    return (
+                      <tr key={b.id} className="align-top">
+                        <td className="py-3 pr-3">
+                          <div className="font-semibold text-zinc-900 dark:text-zinc-100">
+                            {b.borrowerName}
+                          </div>
+                          <div className="flex flex-wrap items-center gap-1.5 mt-0.5 text-[11px] text-zinc-500">
+                            <span className="px-1.5 py-0.5 rounded bg-zinc-100 dark:bg-zinc-800 font-mono text-[10px] font-semibold">
+                              {b.borrowerType}
+                            </span>
+                            {b.borrowerIdNumber && <span>{b.borrowerIdNumber}</span>}
+                            {b.department && <span>· {b.department}</span>}
+                          </div>
+                        </td>
+                        <td className="py-3 px-3">
+                          <div className="font-semibold text-zinc-900 dark:text-zinc-100">
+                            {b.resourceName} × {b.quantity}
+                          </div>
+                          <div className="text-[11px] text-zinc-500 font-mono">{b.borrowCode}</div>
+                          {b.purpose && (
+                            <div className="text-[11px] text-zinc-500 truncate max-w-xs">
+                              {b.purpose}
+                            </div>
+                          )}
+                        </td>
+                        <td className="py-3 px-3 whitespace-nowrap text-[11px] text-zinc-600 dark:text-zinc-400">
+                          <div>Out: {b.borrowDate}</div>
+                          <div>Due: {b.dueDate}</div>
+                        </td>
+                        <td className="py-3 px-3">
+                          <span
+                            className={`inline-flex px-2 py-0.5 rounded-full text-[10px] font-bold border ${
+                              b.status === "BORROWED"
+                                ? "bg-amber-50 text-amber-800 border-amber-300 dark:bg-amber-950/40 dark:text-amber-300 dark:border-amber-800"
+                                : b.status === "RETURNED"
+                                ? "bg-emerald-50 text-emerald-800 border-emerald-300 dark:bg-emerald-950/40 dark:text-emerald-300 dark:border-emerald-800"
+                                : b.status === "REJECTED"
+                                ? "bg-rose-50 text-rose-800 border-rose-300 dark:bg-rose-950/40 dark:text-rose-300 dark:border-rose-800"
+                                : "bg-blue-50 text-blue-800 border-blue-300 dark:bg-blue-950/40 dark:text-blue-300 dark:border-blue-800"
+                            }`}
+                          >
+                            {b.status}
+                          </span>
+                        </td>
+                        <td className="py-3 pl-3 text-right whitespace-nowrap">
+                          <div className="inline-flex items-center gap-1.5">
+                            {canManageBorrowers && b.status === "PENDING" && (
+                              <>
+                                <Button
+                                  size="sm"
+                                  variant="primary"
+                                  disabled={isBusy}
+                                  onClick={() =>
+                                    runRowBorrowAction(b.id, () => approveEquipmentBorrow(b.id))
+                                  }
+                                  className="text-[11px] h-7 px-2"
+                                >
+                                  Approve
+                                </Button>
+                                <Button
+                                  size="sm"
+                                  variant="outline"
+                                  disabled={isBusy}
+                                  onClick={() =>
+                                    runRowBorrowAction(b.id, () => rejectEquipmentBorrow(b.id))
+                                  }
+                                  className="text-[11px] h-7 px-2 text-rose-700 border-rose-200"
+                                >
+                                  Reject
+                                </Button>
+                              </>
+                            )}
+                            {canManageBorrowers && b.status === "BORROWED" && (
+                              <Button
+                                size="sm"
+                                variant="secondary"
+                                disabled={isBusy}
+                                onClick={() =>
+                                  runRowBorrowAction(b.id, () => returnEquipmentBorrow(b.id))
+                                }
+                                className="text-[11px] h-7 px-2"
+                              >
+                                Mark Returned
+                              </Button>
+                            )}
+                            {(canManageBorrowers || isOwnerPending) && (
+                              <Button
+                                size="sm"
+                                variant="ghost"
+                                disabled={isBusy}
+                                onClick={() =>
+                                  runRowBorrowAction(b.id, () => deleteEquipmentBorrow(b.id))
+                                }
+                                className="text-[11px] h-7 px-2 text-rose-600"
+                              >
+                                {canManageBorrowers ? "Delete" : "Cancel"}
+                              </Button>
+                            )}
+                          </div>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </CardBody>
+      </Card>
 
       {/* Create / Edit Resource Modal */}
       <Modal
@@ -435,6 +749,130 @@ export function ResourcesView() {
           <p>
             Are you sure you want to delete <strong>{resourceToDelete?.name}</strong> from the campus equipment inventory?
           </p>
+        </div>
+      </Modal>
+
+      {/* Borrow / Log Equipment Modal */}
+      <Modal
+        isOpen={isBorrowModalOpen}
+        onClose={() => !isSubmittingBorrow && setIsBorrowModalOpen(false)}
+        title={isAdmin ? "Log Equipment Borrower" : "Borrow Campus Equipment"}
+        subtitle={
+          isAdmin
+            ? "Records a direct loan in equipment_store.borrowers and deducts stock"
+            : "Submit an equipment borrow request for Facility Administrator release"
+        }
+        maxWidth="md"
+        error={borrowError}
+        onDismissError={() => setBorrowError(null)}
+        footer={
+          <div className="flex flex-col sm:flex-row justify-end gap-2 w-full">
+            <Button
+              variant="secondary"
+              size="sm"
+              disabled={isSubmittingBorrow}
+              onClick={() => setIsBorrowModalOpen(false)}
+            >
+              Cancel
+            </Button>
+            <Button
+              variant="primary"
+              size="sm"
+              loading={isSubmittingBorrow}
+              onClick={handleSubmitBorrow}
+            >
+              {isAdmin ? "Record Loan" : "Submit Borrow Request"}
+            </Button>
+          </div>
+        }
+      >
+        <div className="space-y-4">
+          {isAdmin && (
+            <>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <Input
+                  label="Borrower Full Name"
+                  placeholder="e.g. Prof. Maria Santos"
+                  value={borrowerName}
+                  onChange={(e) => setBorrowerName(e.target.value)}
+                  required
+                />
+                <Select
+                  label="Borrower Role"
+                  value={borrowerType}
+                  onChange={(e) => setBorrowerType(e.target.value as BorrowerType)}
+                  options={[
+                    { value: "FACULTY", label: "Faculty" },
+                    { value: "STAFF", label: "Staff" },
+                    { value: "STUDENT", label: "Student" },
+                  ]}
+                />
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <Input
+                  label="ID Number"
+                  placeholder="e.g. EMP-1042 or 2026-10482"
+                  value={borrowerIdNumber}
+                  onChange={(e) => setBorrowerIdNumber(e.target.value)}
+                />
+                <Select
+                  label="Department / College"
+                  value={borrowerDept}
+                  onChange={(e) => setBorrowerDept(e.target.value)}
+                  options={buildDepartmentOptions(borrowerDept)}
+                />
+              </div>
+            </>
+          )}
+
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+            <div className="sm:col-span-2">
+              <Select
+                label="Equipment Item"
+                value={borrowResourceId}
+                onChange={(e) => setBorrowResourceId(e.target.value)}
+                options={borrowableResources.map((r) => ({
+                  value: r.id,
+                  label: `${r.name} (${r.availableQuantity} ${r.unit} avail)`,
+                }))}
+                required
+              />
+            </div>
+            <Input
+              label="Quantity"
+              type="text"
+              inputMode="numeric"
+              pattern="[0-9]*"
+              value={borrowQty}
+              onChange={(e) => setBorrowQty(sanitizeWholeNumberInput(e.target.value))}
+              required
+            />
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <Input
+              label="Borrow Date"
+              type="date"
+              value={borrowDate}
+              onChange={(e) => setBorrowDate(e.target.value)}
+              required
+            />
+            <Input
+              label="Return / Due Date"
+              type="date"
+              min={borrowDate}
+              value={dueDate}
+              onChange={(e) => setDueDate(e.target.value)}
+              required
+            />
+          </div>
+
+          <Input
+            label="Purpose / Remarks"
+            placeholder="e.g. Classroom presentation or departmental assembly"
+            value={borrowPurpose}
+            onChange={(e) => setBorrowPurpose(e.target.value)}
+          />
         </div>
       </Modal>
     </div>

@@ -5,6 +5,8 @@ export type Permission =
   | "FACILITY_MANAGE"
   | "RESOURCE_BROWSE"
   | "RESOURCE_MANAGE"
+  | "BORROW_CREATE"
+  | "BORROW_MANAGE"
   | "RESERVATION_CREATE"
   | "RESERVATION_VIEW_ALL"
   | "RESERVATION_APPROVE"
@@ -33,11 +35,13 @@ export const ROLE_PERMISSIONS: Record<UserRole, ReadonlySet<Permission>> = {
   STUDENT: new Set<Permission>([
     "FACILITY_BROWSE",
     "RESOURCE_BROWSE",
+    "BORROW_CREATE",
     "RESERVATION_CREATE",
   ]),
   FACULTY: new Set<Permission>([
     "FACILITY_BROWSE",
     "RESOURCE_BROWSE",
+    "BORROW_CREATE",
     "RESERVATION_CREATE",
     "RESERVATION_BYPASS_LEAD_TIME",
     "RESERVATION_PRIORITY_QUEUE",
@@ -47,6 +51,8 @@ export const ROLE_PERMISSIONS: Record<UserRole, ReadonlySet<Permission>> = {
     "FACILITY_MANAGE",
     "RESOURCE_BROWSE",
     "RESOURCE_MANAGE",
+    "BORROW_CREATE",
+    "BORROW_MANAGE",
     "RESERVATION_VIEW_ALL",
     "RESERVATION_APPROVE",
     "REPORTS_VIEW",

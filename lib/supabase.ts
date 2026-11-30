@@ -343,6 +343,74 @@ export interface Database {
         };
         Returns: undefined;
       };
+      get_equipment_borrowers: {
+        Args: Record<string, never>;
+        Returns: {
+          id: string;
+          borrow_code: string;
+          user_id: string | null;
+          borrower_name: string;
+          borrower_type: string;
+          borrower_id_number: string;
+          department: string;
+          resource_id: string | null;
+          resource_name: string;
+          quantity: number;
+          purpose: string;
+          borrow_date: string;
+          due_date: string;
+          status: string;
+          approved_by: string | null;
+          borrowed_at: string | null;
+          returned_at: string | null;
+          notes: string | null;
+          created_at: string;
+        }[];
+      };
+      create_equipment_borrow_tx: {
+        Args: {
+          p_id: string;
+          p_borrow_code: string;
+          p_borrower_name: string;
+          p_borrower_type: string;
+          p_borrower_id_number: string;
+          p_department: string;
+          p_resource_id: string;
+          p_quantity: number;
+          p_purpose: string;
+          p_borrow_date: string;
+          p_due_date: string;
+          p_notes: string;
+        };
+        Returns: Database["public"]["Functions"]["get_equipment_borrowers"]["Returns"];
+      };
+      approve_equipment_borrow_tx: {
+        Args: {
+          p_borrow_id: string;
+          p_notes: string | null;
+        };
+        Returns: undefined;
+      };
+      return_equipment_borrow_tx: {
+        Args: {
+          p_borrow_id: string;
+          p_notes: string | null;
+        };
+        Returns: undefined;
+      };
+      reject_equipment_borrow_tx: {
+        Args: {
+          p_borrow_id: string;
+          p_notes: string | null;
+        };
+        Returns: undefined;
+      };
+      delete_equipment_borrow_tx: {
+        Args: {
+          p_borrow_id: string;
+        };
+        Returns: undefined;
+      };
     };
   };
 }

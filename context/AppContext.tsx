@@ -9,6 +9,8 @@ import {
   FacilityStatus,
   FacilityScheduleEntry,
   ResourceItem,
+  BorrowerType,
+  EquipmentBorrowRecord,
   Reservation,
   ApprovalLog,
   SystemNotification,
@@ -84,6 +86,25 @@ interface AppContextType {
     data: Partial<Omit<ResourceItem, "id">>
   ) => Promise<ActionResult>;
   deleteResource: (resourceId: string) => Promise<ActionResult>;
+
+  // Equipment Borrowers (equipment_store.borrowers)
+  equipmentBorrowers: EquipmentBorrowRecord[];
+  createEquipmentBorrow: (input: {
+    borrowerName: string;
+    borrowerType: BorrowerType;
+    borrowerIdNumber: string;
+    department: string;
+    resourceId: string;
+    quantity: number;
+    purpose: string;
+    borrowDate: string;
+    dueDate: string;
+    notes?: string;
+  }) => Promise<ActionResult>;
+  approveEquipmentBorrow: (borrowId: string, notes?: string) => Promise<ActionResult>;
+  returnEquipmentBorrow: (borrowId: string, notes?: string) => Promise<ActionResult>;
+  rejectEquipmentBorrow: (borrowId: string, notes?: string) => Promise<ActionResult>;
+  deleteEquipmentBorrow: (borrowId: string) => Promise<ActionResult>;
 
   // Reservations & Campus Schedule
   reservations: Reservation[];
@@ -178,6 +199,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const [allUsers, setAllUsers] = useState<User[]>([]);
   const [facilities, setFacilities] = useState<Facility[]>([]);
   const [resources, setResources] = useState<ResourceItem[]>([]);
+  const [equipmentBorrowers, setEquipmentBorrowers] = useState<EquipmentBorrowRecord[]>([]);
   const [reservations, setReservations] = useState<Reservation[]>([]);
   const [scheduleSlots, setScheduleSlots] = useState<FacilityScheduleEntry[]>([]);
   const [approvalLogs, setApprovalLogs] = useState<ApprovalLog[]>([]);
@@ -286,8 +308,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
       if (auth.isAuthenticated && authUserId && authUserRole) {
         const canManageUsers = hasPermission(authUserRole, "USERS_MANAGE");
-        const [resrcs, users, rsvps, slots, logs, notifs] = await Promise.all([
+        const [resrcs, borrowers, users, rsvps, slots, logs, notifs] = await Promise.all([
           db.fetchResources(),
+          db.fetchEquipmentBorrowers(),
           canManageUsers ? db.fetchAllUsers() : Promise.resolve([]),
           db.fetchReservations(),
           db.fetchFacilitySchedule(),
@@ -295,6 +318,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           db.fetchNotifications(authUserId, authUserRole),
         ]);
         setResources(resrcs);
+        setEquipmentBorrowers(borrowers);
         setAllUsers(users);
         setReservations(rsvps);
         setScheduleSlots(slots);
@@ -302,6 +326,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         setNotifications(notifs);
       } else {
         setResources([]);
+        setEquipmentBorrowers([]);
         setAllUsers([]);
         setReservations([]);
         setScheduleSlots([]);
@@ -545,6 +570,78 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     } catch (err) {
       return { success: false, error: getErrorMessage(err, "Failed to delete equipment item.") };
     }
+  };
+
+  const refreshEquipmentBorrowState = async () => {
+    const [nextResources, nextBorrowers] = await Promise.all([
+      db.fetchResources(),
+      db.fetchEquipmentBorrowers(),
+    ]);
+    setResources(nextResources);
+    setEquipmentBorrowers(nextBorrowers);
+  };
+
+  const runBorrowAction = async (
+    action: () => Promise<unknown>,
+    fallbackError: string
+  ): Promise<ActionResult> => {
+    try {
+      await action();
+      await refreshEquipmentBorrowState();
+      return { success: true };
+    } catch (err) {
+      return { success: false, error: getErrorMessage(err, fallbackError) };
+    }
+  };
+
+  const createEquipmentBorrow: AppContextType["createEquipmentBorrow"] = (input) => {
+    if (!hasPermission(currentUser.role, "BORROW_CREATE")) {
+      return Promise.resolve({ success: false, error: "Forbidden: Authentication required." });
+    }
+    return runBorrowAction(
+      () => db.createEquipmentBorrowRecord(input),
+      "Failed to submit equipment borrow record."
+    );
+  };
+
+  const approveEquipmentBorrow = (borrowId: string, notes?: string) => {
+    if (!hasPermission(currentUser.role, "BORROW_MANAGE")) {
+      return Promise.resolve({ success: false, error: "Forbidden: Administrator privileges required." });
+    }
+    return runBorrowAction(
+      () => db.approveEquipmentBorrowRecord(borrowId, notes),
+      "Failed to approve equipment borrow request."
+    );
+  };
+
+  const returnEquipmentBorrow = (borrowId: string, notes?: string) => {
+    if (!hasPermission(currentUser.role, "BORROW_MANAGE")) {
+      return Promise.resolve({ success: false, error: "Forbidden: Administrator privileges required." });
+    }
+    return runBorrowAction(
+      () => db.returnEquipmentBorrowRecord(borrowId, notes),
+      "Failed to mark equipment as returned."
+    );
+  };
+
+  const rejectEquipmentBorrow = (borrowId: string, notes?: string) => {
+    if (!hasPermission(currentUser.role, "BORROW_MANAGE")) {
+      return Promise.resolve({ success: false, error: "Forbidden: Administrator privileges required." });
+    }
+    return runBorrowAction(
+      () => db.rejectEquipmentBorrowRecord(borrowId, notes),
+      "Failed to reject equipment borrow request."
+    );
+  };
+
+  const deleteEquipmentBorrow = (borrowId: string) => {
+    if (!hasPermission(currentUser.role, "BORROW_CREATE")) {
+      return Promise.resolve({ success: false, error: "Forbidden: Authentication required." });
+    }
+    return runBorrowAction(
+      () => db.deleteEquipmentBorrowRecord(borrowId),
+      "Failed to delete equipment borrow record."
+    );
   };
 
   // Conflict Checker (uses campus-wide anonymized scheduleSlots)
@@ -983,6 +1080,12 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         createResource,
         updateResource,
         deleteResource,
+        equipmentBorrowers,
+        createEquipmentBorrow,
+        approveEquipmentBorrow,
+        returnEquipmentBorrow,
+        rejectEquipmentBorrow,
+        deleteEquipmentBorrow,
         reservations,
         scheduleSlots,
         createReservation,

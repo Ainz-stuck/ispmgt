@@ -55,6 +55,31 @@ export interface ResourceItem {
 
 export type ReservationStatus = "PENDING" | "APPROVED" | "REJECTED" | "CANCELLED";
 
+export type BorrowerType = "STUDENT" | "FACULTY" | "STAFF";
+export type BorrowStatus = "PENDING" | "BORROWED" | "RETURNED" | "REJECTED";
+
+export interface EquipmentBorrowRecord {
+  id: string;
+  borrowCode: string;
+  userId?: string;
+  borrowerName: string;
+  borrowerType: BorrowerType;
+  borrowerIdNumber: string;
+  department: string;
+  resourceId?: string;
+  resourceName: string;
+  quantity: number;
+  purpose: string;
+  borrowDate: string; // YYYY-MM-DD
+  dueDate: string; // YYYY-MM-DD
+  status: BorrowStatus;
+  approvedBy?: string;
+  borrowedAt?: string;
+  returnedAt?: string;
+  notes?: string;
+  createdAt: string;
+}
+
 export interface RequestedResource {
   resourceId: string;
   name: string;
