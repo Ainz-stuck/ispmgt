@@ -644,9 +644,10 @@ export function CalendarView() {
       </div>
 
       {/* ========================================================================= */}
-      {/* 2. MOBILE RESPONSIVE CALENDAR VIEW (Screen < 768px)                       */}
+      {/* 2. MOBILE DAILY VIEW (Screen < 768px)                                     */}
       {/* ========================================================================= */}
-      <div className="block md:hidden space-y-4">
+      {viewMode === "DAY" && (
+        <div className="block md:hidden space-y-4">
         {/* Scrollable Day Strip */}
         <div className="space-y-2">
           <div className="flex items-center justify-between text-xs px-1">
@@ -794,18 +795,19 @@ export function CalendarView() {
             </div>
           )}
         </div>
-      </div>
+        </div>
+      )}
 
       {/* ========================================================================= */}
-      {/* 3. DESKTOP/TABLET: THREE DISTINCT VIEW MODES                              */}
+      {/* 3. RESPONSIVE MONTHLY, WEEKLY & DESKTOP DAILY VIEWS                       */}
       {/* ========================================================================= */}
-      <div className="hidden md:block">
+      <div>
         {/* MODE A: MONTHLY CALENDAR MATRIX */}
         {viewMode === "MONTH" && (
           <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
             <div className="lg:col-span-2">
               <Card>
-                <CardHeader className="flex items-center justify-between">
+                <CardHeader className="flex flex-wrap items-center justify-between gap-2">
                   <div className="flex items-center gap-2">
                     <CalendarIcon size={18} className="text-[#0F5132] dark:text-emerald-400" />
                     <span className="font-bold text-sm text-zinc-900 dark:text-zinc-100">
@@ -1033,7 +1035,7 @@ export function CalendarView() {
         {/* MODE B: WEEKLY HOURLY TIMETABLE */}
         {viewMode === "WEEK" && (
           <Card>
-            <CardHeader className="flex items-center justify-between">
+            <CardHeader className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-2">
                 <CalendarIcon size={18} className="text-[#0F5132] dark:text-emerald-400" />
                 <span className="font-bold text-sm text-zinc-900 dark:text-zinc-100">
@@ -1263,6 +1265,7 @@ export function CalendarView() {
 
         {/* MODE C: DAILY MULTI-VENUE TIMELINE MATRIX */}
         {viewMode === "DAY" && (
+          <div className="hidden md:block">
           <Card>
             <CardHeader className="flex items-center justify-between">
               <div className="flex items-center gap-2">
@@ -1409,6 +1412,7 @@ export function CalendarView() {
               </div>
             </CardBody>
           </Card>
+          </div>
         )}
       </div>
     </div>
