@@ -410,7 +410,7 @@ export function ResourcesView() {
         })}
       </div>
 
-      {/* Separate Data Store: Equipment Borrowers (equipment_store.borrowers) */}
+      {/* Equipment Borrowers Table (public.equipment_borrowers) */}
       <Card>
         <CardHeader className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div>
@@ -419,7 +419,7 @@ export function ResourcesView() {
             </h2>
             <p className="text-xs text-zinc-500">
               {canManageBorrowers
-                ? "Tracks standalone equipment loans stored in equipment_store.borrowers."
+                ? "Tracks standalone equipment loans stored in public.equipment_borrowers."
                 : "Your equipment borrow requests and active loans."}
             </p>
           </div>
@@ -759,7 +759,7 @@ export function ResourcesView() {
         title={isAdmin ? "Log Equipment Borrower" : "Borrow Campus Equipment"}
         subtitle={
           isAdmin
-            ? "Records a direct loan in equipment_store.borrowers and deducts stock"
+            ? "Records a direct loan in public.equipment_borrowers and deducts stock"
             : "Submit an equipment borrow request for Facility Administrator release"
         }
         maxWidth="md"

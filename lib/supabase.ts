@@ -219,6 +219,58 @@ export interface Database {
         };
         Relationships: [];
       };
+      equipment_borrowers: {
+        Row: {
+          id: string;
+          borrow_code: string;
+          user_id: string | null;
+          borrower_name: string;
+          borrower_type: string;
+          borrower_id_number: string;
+          department: string;
+          resource_id: string | null;
+          resource_name: string;
+          quantity: number;
+          purpose: string;
+          borrow_date: string;
+          due_date: string;
+          status: string;
+          approved_by: string | null;
+          borrowed_at: string | null;
+          returned_at: string | null;
+          notes: string | null;
+          created_at: string;
+        };
+        Insert: {
+          id: string;
+          borrow_code: string;
+          user_id?: string | null;
+          borrower_name: string;
+          borrower_type: string;
+          borrower_id_number?: string;
+          department?: string;
+          resource_id?: string | null;
+          resource_name: string;
+          quantity: number;
+          purpose?: string;
+          borrow_date: string;
+          due_date: string;
+          status?: string;
+          approved_by?: string | null;
+          borrowed_at?: string | null;
+          returned_at?: string | null;
+          notes?: string | null;
+          created_at?: string;
+        };
+        Update: {
+          status?: string;
+          approved_by?: string | null;
+          borrowed_at?: string | null;
+          returned_at?: string | null;
+          notes?: string | null;
+        };
+        Relationships: [];
+      };
     };
     Views: Record<string, never>;
     Functions: {

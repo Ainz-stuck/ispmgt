@@ -1389,11 +1389,8 @@ BEGIN
 END;
 $$;
 
--- 9. Separate Data Store: Equipment Borrowers (Faculty, Staff, Students)
-CREATE SCHEMA IF NOT EXISTS equipment_store;
-GRANT USAGE ON SCHEMA equipment_store TO authenticated;
-
-CREATE TABLE IF NOT EXISTS equipment_store.borrowers (
+-- 9. Equipment Borrowers Data Store (Faculty, Staff, Students)
+CREATE TABLE IF NOT EXISTS public.equipment_borrowers (
   id TEXT PRIMARY KEY,
   borrow_code TEXT NOT NULL UNIQUE,
   user_id UUID REFERENCES public.profiles(id) ON DELETE SET NULL,
@@ -1415,37 +1412,48 @@ CREATE TABLE IF NOT EXISTS equipment_store.borrowers (
   created_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 
+DO $$
+BEGIN
+  IF to_regclass('equipment_store.borrowers') IS NOT NULL THEN
+    INSERT INTO public.equipment_borrowers
+    SELECT * FROM equipment_store.borrowers
+    ON CONFLICT (id) DO NOTHING;
+    DROP TABLE equipment_store.borrowers CASCADE;
+  END IF;
+  DROP SCHEMA IF EXISTS equipment_store CASCADE;
+END $$;
+
 CREATE INDEX IF NOT EXISTS idx_equipment_borrowers_status_date
-  ON equipment_store.borrowers (status, borrow_date DESC);
+  ON public.equipment_borrowers (status, borrow_date DESC);
 
-GRANT SELECT, INSERT, UPDATE, DELETE ON equipment_store.borrowers TO authenticated;
-ALTER TABLE equipment_store.borrowers ENABLE ROW LEVEL SECURITY;
+GRANT SELECT, INSERT, UPDATE, DELETE ON public.equipment_borrowers TO authenticated;
+ALTER TABLE public.equipment_borrowers ENABLE ROW LEVEL SECURITY;
 
-DROP POLICY IF EXISTS "Borrowers view own equipment loans" ON equipment_store.borrowers;
+DROP POLICY IF EXISTS "Borrowers view own equipment loans" ON public.equipment_borrowers;
 CREATE POLICY "Borrowers view own equipment loans"
-  ON equipment_store.borrowers FOR SELECT
+  ON public.equipment_borrowers FOR SELECT
   TO authenticated
   USING ((SELECT auth.uid()) = user_id OR public.is_admin());
 
-DROP POLICY IF EXISTS "Users request own equipment borrow" ON equipment_store.borrowers;
+DROP POLICY IF EXISTS "Users request own equipment borrow" ON public.equipment_borrowers;
 CREATE POLICY "Users request own equipment borrow"
-  ON equipment_store.borrowers FOR INSERT
+  ON public.equipment_borrowers FOR INSERT
   TO authenticated
   WITH CHECK (
     public.is_admin()
     OR ((SELECT auth.uid()) = user_id AND public.is_active_user() AND status = 'PENDING')
   );
 
-DROP POLICY IF EXISTS "Admins manage equipment borrowers" ON equipment_store.borrowers;
+DROP POLICY IF EXISTS "Admins manage equipment borrowers" ON public.equipment_borrowers;
 CREATE POLICY "Admins manage equipment borrowers"
-  ON equipment_store.borrowers FOR UPDATE
+  ON public.equipment_borrowers FOR UPDATE
   TO authenticated
   USING (public.is_admin())
   WITH CHECK (public.is_admin());
 
-DROP POLICY IF EXISTS "Borrowers or admins delete equipment loans" ON equipment_store.borrowers;
+DROP POLICY IF EXISTS "Borrowers or admins delete equipment loans" ON public.equipment_borrowers;
 CREATE POLICY "Borrowers or admins delete equipment loans"
-  ON equipment_store.borrowers FOR DELETE
+  ON public.equipment_borrowers FOR DELETE
   TO authenticated
   USING (
     public.is_admin()
@@ -1484,7 +1492,7 @@ AS $$
     b.borrower_id_number, b.department, b.resource_id, b.resource_name,
     b.quantity, b.purpose, b.borrow_date, b.due_date, b.status,
     b.approved_by, b.borrowed_at, b.returned_at, b.notes, b.created_at
-  FROM equipment_store.borrowers b
+  FROM public.equipment_borrowers b
   ORDER BY b.created_at DESC
   LIMIT 300;
 $$;
@@ -1610,7 +1618,7 @@ BEGIN
   END IF;
 
   RETURN QUERY
-  INSERT INTO equipment_store.borrowers (
+  INSERT INTO public.equipment_borrowers (
     id, borrow_code, user_id, borrower_name, borrower_type, borrower_id_number,
     department, resource_id, resource_name, quantity, purpose, borrow_date,
     due_date, status, approved_by, borrowed_at, notes
@@ -1640,7 +1648,7 @@ AS $$
 DECLARE
   v_uid UUID := (SELECT auth.uid());
   v_actor RECORD;
-  v_row equipment_store.borrowers%ROWTYPE;
+  v_row public.equipment_borrowers%ROWTYPE;
   v_res RECORD;
 BEGIN
   IF NOT public.is_admin() THEN
@@ -1649,7 +1657,7 @@ BEGIN
 
   SELECT name INTO v_actor FROM public.profiles WHERE id = v_uid;
 
-  SELECT * INTO v_row FROM equipment_store.borrowers WHERE id = p_borrow_id FOR UPDATE;
+  SELECT * INTO v_row FROM public.equipment_borrowers WHERE id = p_borrow_id FOR UPDATE;
   IF NOT FOUND THEN
     RAISE EXCEPTION 'Borrower record not found.';
   END IF;
@@ -1678,7 +1686,7 @@ BEGIN
   SET available_quantity = available_quantity - v_row.quantity
   WHERE id = v_row.resource_id;
 
-  UPDATE equipment_store.borrowers
+  UPDATE public.equipment_borrowers
   SET status = 'BORROWED',
       approved_by = v_actor.name,
       borrowed_at = now(),
@@ -1697,13 +1705,13 @@ SECURITY INVOKER
 SET search_path = ''
 AS $$
 DECLARE
-  v_row equipment_store.borrowers%ROWTYPE;
+  v_row public.equipment_borrowers%ROWTYPE;
 BEGIN
   IF NOT public.is_admin() THEN
     RAISE EXCEPTION 'FORBIDDEN: Only active Facility Administrators can mark equipment returned.';
   END IF;
 
-  SELECT * INTO v_row FROM equipment_store.borrowers WHERE id = p_borrow_id FOR UPDATE;
+  SELECT * INTO v_row FROM public.equipment_borrowers WHERE id = p_borrow_id FOR UPDATE;
   IF NOT FOUND THEN
     RAISE EXCEPTION 'Borrower record not found.';
   END IF;
@@ -1717,7 +1725,7 @@ BEGIN
     WHERE id = v_row.resource_id;
   END IF;
 
-  UPDATE equipment_store.borrowers
+  UPDATE public.equipment_borrowers
   SET status = 'RETURNED',
       returned_at = now(),
       notes = COALESCE(NULLIF(BTRIM(COALESCE(p_notes, '')), ''), notes)
@@ -1737,7 +1745,7 @@ AS $$
 DECLARE
   v_uid UUID := (SELECT auth.uid());
   v_actor RECORD;
-  v_row equipment_store.borrowers%ROWTYPE;
+  v_row public.equipment_borrowers%ROWTYPE;
 BEGIN
   IF NOT public.is_admin() THEN
     RAISE EXCEPTION 'FORBIDDEN: Only active Facility Administrators can reject equipment loans.';
@@ -1745,7 +1753,7 @@ BEGIN
 
   SELECT name INTO v_actor FROM public.profiles WHERE id = v_uid;
 
-  SELECT * INTO v_row FROM equipment_store.borrowers WHERE id = p_borrow_id FOR UPDATE;
+  SELECT * INTO v_row FROM public.equipment_borrowers WHERE id = p_borrow_id FOR UPDATE;
   IF NOT FOUND THEN
     RAISE EXCEPTION 'Borrower record not found.';
   END IF;
@@ -1753,7 +1761,7 @@ BEGIN
     RAISE EXCEPTION 'Request is no longer pending (current status: %).', v_row.status;
   END IF;
 
-  UPDATE equipment_store.borrowers
+  UPDATE public.equipment_borrowers
   SET status = 'REJECTED',
       approved_by = v_actor.name,
       notes = COALESCE(NULLIF(BTRIM(COALESCE(p_notes, '')), ''), notes)
@@ -1770,9 +1778,9 @@ SECURITY INVOKER
 SET search_path = ''
 AS $$
 DECLARE
-  v_row equipment_store.borrowers%ROWTYPE;
+  v_row public.equipment_borrowers%ROWTYPE;
 BEGIN
-  SELECT * INTO v_row FROM equipment_store.borrowers WHERE id = p_borrow_id FOR UPDATE;
+  SELECT * INTO v_row FROM public.equipment_borrowers WHERE id = p_borrow_id FOR UPDATE;
   IF NOT FOUND THEN
     RAISE EXCEPTION 'Unable to delete borrower record (missing permissions or already removed).';
   END IF;
@@ -1783,7 +1791,7 @@ BEGIN
     WHERE id = v_row.resource_id;
   END IF;
 
-  DELETE FROM equipment_store.borrowers WHERE id = p_borrow_id;
+  DELETE FROM public.equipment_borrowers WHERE id = p_borrow_id;
   IF NOT FOUND THEN
     RAISE EXCEPTION 'Unable to delete borrower record (missing permissions or already removed).';
   END IF;

@@ -1166,7 +1166,7 @@ export async function clearReadNotifications(
 }
 
 // ==========================================
-// Separate Data Store: equipment_store.borrowers
+// Equipment Borrowers Table: public.equipment_borrowers
 // ==========================================
 
 type BorrowRow = Database["public"]["Functions"]["get_equipment_borrowers"]["Returns"][number];

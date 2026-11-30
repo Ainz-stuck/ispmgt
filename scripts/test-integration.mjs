@@ -243,7 +243,7 @@ async function testIntegration() {
     assert.equal(remainingRows?.length ?? 0, 0);
     console.log("✓ delete_reservation_tx removed both test reservations");
 
-    console.log("7. Verifying separate equipment_store.borrowers RPC lifecycle...");
+    console.log("7. Verifying public.equipment_borrowers RPC lifecycle...");
     const { data: availResList } = await studentClient
       .from("resources")
       .select("id, name, available_quantity, condition")
@@ -301,7 +301,7 @@ async function testIntegration() {
       });
       if (ebDelErr) throw new Error(`delete_equipment_borrow_tx failed: ${ebDelErr.message}`);
       createdIds.borrowers.length = 0;
-      console.log("✓ equipment_store.borrowers create -> approve -> return -> delete passed");
+      console.log("✓ public.equipment_borrowers create -> approve -> return -> delete passed");
     }
 
     console.log("\n>>> ALL SUPABASE INTEGRATION & RPC TESTS PASSED PERFECTLY! <<<");
