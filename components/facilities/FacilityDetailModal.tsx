@@ -13,6 +13,7 @@ import {
   getUpcomingFacilitySlots,
   MAX_FACILITY_IMAGE_BYTES,
   safeFacilityImageSrc,
+  sanitizeWholeNumberInput,
   validateFacilityImageUrl,
 } from "../../lib/utils";
 import {
@@ -65,6 +66,7 @@ export function FacilityDetailModal({
 
   const [isEditing, setIsEditing] = useState(false);
   const [editForm, setEditForm] = useState<Facility | null>(null);
+  const [capacityInput, setCapacityInput] = useState<string>("");
   const [saveNotice, setSaveNotice] = useState(false);
   const [statusError, setStatusError] = useState<string | null>(null);
   const [saveError, setSaveError] = useState<string | null>(null);
@@ -81,6 +83,7 @@ export function FacilityDetailModal({
   useEffect(() => {
     if (facility) {
       setEditForm({ ...facility });
+      setCapacityInput(String(facility.capacity));
       setIsEditing(false);
       setSaveNotice(false);
       setStatusError(null);
@@ -198,7 +201,8 @@ export function FacilityDetailModal({
       setSaveError("Inventory code is required.");
       return;
     }
-    if (!Number.isFinite(editForm.capacity) || editForm.capacity < 1) {
+    const parsedCapacity = capacityInput ? Number(capacityInput) : 0;
+    if (!capacityInput || !Number.isFinite(parsedCapacity) || parsedCapacity < 1) {
       setSaveError("Seating capacity must be at least 1.");
       return;
     }
@@ -213,6 +217,7 @@ export function FacilityDetailModal({
       ...editForm,
       name: editForm.name.trim(),
       code: editForm.code.trim(),
+      capacity: parsedCapacity,
       image: imageCheck.sanitized,
     };
     const res = await updateFacilityDetails(facility.id, sanitizedForm);
@@ -228,6 +233,7 @@ export function FacilityDetailModal({
 
   const handleCancelEdit = () => {
     setEditForm({ ...facility });
+    setCapacityInput(String(facility.capacity));
     setSaveError(null);
     setIsEditing(false);
   };
@@ -539,13 +545,11 @@ export function FacilityDetailModal({
                 </label>
                 <input
                   id="edit-facility-capacity"
-                  type="number"
-                  min="1"
-                  max="5000"
-                  value={editForm.capacity}
-                  onChange={(e) =>
-                    setEditForm({ ...editForm, capacity: parseInt(e.target.value) || 0 })
-                  }
+                  type="text"
+                  inputMode="numeric"
+                  pattern="[0-9]*"
+                  value={capacityInput}
+                  onChange={(e) => setCapacityInput(sanitizeWholeNumberInput(e.target.value))}
                   className="w-full h-9 px-3 text-xs rounded-xl border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-900 text-zinc-900 dark:text-zinc-100 focus:outline-none focus:ring-2 focus:ring-[#0F5132]"
                 />
               </div>

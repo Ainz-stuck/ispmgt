@@ -3,6 +3,7 @@
 import React, { useState } from "react";
 import { useApp } from "../../context/AppContext";
 import { hasPermission } from "../../lib/rbac";
+import { sanitizeWholeNumberInput } from "../../lib/utils";
 import { FacilityId, ResourceCategory, ResourceCondition, ResourceItem } from "../../types";
 import { Card, CardHeader, CardBody } from "../ui/Card";
 import { Button } from "../ui/Button";
@@ -32,8 +33,8 @@ export function ResourcesView() {
   const [facilityScope, setFacilityScope] = useState<FacilityId | "CAMPUS_WIDE">("CAMPUS_WIDE");
   const [unit, setUnit] = useState("Units");
   const [newCondition, setNewCondition] = useState<ResourceCondition>("EXCELLENT");
-  const [newTotal, setNewTotal] = useState<number>(10);
-  const [newAvailable, setNewAvailable] = useState<number>(10);
+  const [newTotal, setNewTotal] = useState<string>("10");
+  const [newAvailable, setNewAvailable] = useState<string>("10");
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
@@ -48,8 +49,8 @@ export function ResourcesView() {
     setFacilityScope("CAMPUS_WIDE");
     setUnit("Units");
     setNewCondition("EXCELLENT");
-    setNewTotal(10);
-    setNewAvailable(10);
+    setNewTotal("10");
+    setNewAvailable("10");
     setSaveError(null);
     setIsModalOpen(true);
   };
@@ -61,8 +62,8 @@ export function ResourcesView() {
     setFacilityScope(res.facilityScope || "CAMPUS_WIDE");
     setUnit(res.unit || "Units");
     setNewCondition(res.condition);
-    setNewTotal(res.totalQuantity);
-    setNewAvailable(res.availableQuantity);
+    setNewTotal(String(res.totalQuantity));
+    setNewAvailable(String(res.availableQuantity));
     setSaveError(null);
     setIsModalOpen(true);
   };
@@ -75,9 +76,11 @@ export function ResourcesView() {
 
     setIsSaving(true);
     setSaveError(null);
-    const safeTotal = Math.max(0, Math.floor(Number.isFinite(newTotal) ? newTotal : 0));
+    const parsedTotal = newTotal ? Number(newTotal) : 0;
+    const parsedAvailable = newAvailable ? Number(newAvailable) : 0;
+    const safeTotal = Math.max(0, Math.floor(Number.isFinite(parsedTotal) ? parsedTotal : 0));
     const safeAvailable = Math.min(
-      Math.max(0, Math.floor(Number.isFinite(newAvailable) ? newAvailable : safeTotal)),
+      Math.max(0, Math.floor(Number.isFinite(parsedAvailable) ? parsedAvailable : safeTotal)),
       safeTotal
     );
 
@@ -341,26 +344,42 @@ export function ResourcesView() {
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <Input
               label="Total Inventory Quantity"
-              type="number"
-              min={0}
+              type="text"
+              inputMode="numeric"
+              pattern="[0-9]*"
               value={newTotal}
               onChange={(e) => {
-                const next = Math.max(0, Number(e.target.value));
-                setNewTotal(next);
+                const clean = sanitizeWholeNumberInput(e.target.value);
+                setNewTotal(clean);
                 if (!selectedResource) {
-                  setNewAvailable(next);
-                } else if (newAvailable > next) {
-                  setNewAvailable(next);
+                  setNewAvailable(clean);
+                } else if (clean !== "" && newAvailable !== "" && Number(newAvailable) > Number(clean)) {
+                  setNewAvailable(clean);
                 }
+              }}
+              onBlur={() => {
+                if (!newTotal) setNewTotal("0");
+                if (!newAvailable) setNewAvailable("0");
               }}
             />
             <Input
               label="Available Stock"
-              type="number"
-              min={0}
-              max={newTotal}
+              type="text"
+              inputMode="numeric"
+              pattern="[0-9]*"
               value={newAvailable}
-              onChange={(e) => setNewAvailable(Math.max(0, Math.min(Number(e.target.value), newTotal)))}
+              onChange={(e) => {
+                const clean = sanitizeWholeNumberInput(e.target.value);
+                if (clean === "") {
+                  setNewAvailable("");
+                  return;
+                }
+                const maxTotal = Number(newTotal || 0);
+                setNewAvailable(String(Math.min(Number(clean), maxTotal)));
+              }}
+              onBlur={() => {
+                if (!newAvailable) setNewAvailable("0");
+              }}
             />
           </div>
 

@@ -4,7 +4,7 @@ import React, { useState, useEffect, useRef } from "react";
 import Image from "next/image";
 import { useApp } from "../../context/AppContext";
 import { Facility, FacilityScheduleEntry, RequestedResource } from "../../types";
-import { getErrorMessage, safeFacilityImageSrc } from "../../lib/utils";
+import { getErrorMessage, safeFacilityImageSrc, sanitizeWholeNumberInput } from "../../lib/utils";
 import {
   getMinReservationDate,
   hasPermission,
@@ -49,10 +49,11 @@ export function ReservationModal() {
   const [date, setDate] = useState("");
   const [startTime, setStartTime] = useState("09:00");
   const [endTime, setEndTime] = useState("12:00");
-  const [expectedAttendees, setExpectedAttendees] = useState<number>(50);
+  const [expectedAttendees, setExpectedAttendees] = useState<string>("50");
 
   // Resource Requests
   const [requestedResources, setRequestedResources] = useState<{ [id: string]: number }>({});
+  const [editingQtyInput, setEditingQtyInput] = useState<{ [id: string]: string }>({});
 
   const [policyAccepted, setPolicyAccepted] = useState(false);
   const [conflictReservation, setConflictReservation] = useState<FacilityScheduleEntry | null>(null);
@@ -83,12 +84,13 @@ export function ReservationModal() {
       setDate(editingReservation.date);
       setStartTime(editingReservation.startTime);
       setEndTime(editingReservation.endTime);
-      setExpectedAttendees(editingReservation.expectedAttendees || 50);
+      setExpectedAttendees(String(editingReservation.expectedAttendees || 50));
       const resMap: { [id: string]: number } = {};
       for (const r of editingReservation.resources || []) {
         resMap[r.resourceId] = r.quantity;
       }
       setRequestedResources(resMap);
+      setEditingQtyInput({});
       setPolicyAccepted(true);
       const found = facilities.find((f) => f.id === editingReservation.facilityId) || null;
       setSelectedFacility(found);
@@ -100,8 +102,9 @@ export function ReservationModal() {
     setPolicyAccepted(false);
     setEventName("");
     setPurpose("");
-    setExpectedAttendees(50);
+    setExpectedAttendees("50");
     setRequestedResources({});
+    setEditingQtyInput({});
 
     const roleMinDate = getMinReservationDate(currentUser.role);
     if (preselectedDate && preselectedDate >= roleMinDate) {
@@ -204,13 +207,30 @@ export function ReservationModal() {
     setCurrentStep(2);
   };
 
-  const handleResourceChange = (resId: string, value: number, maxAvailable: number) => {
+  const handleResourceChange = (
+    resId: string,
+    value: number,
+    maxAvailable: number,
+    rawDraft?: string
+  ) => {
     const safeVal = Number.isFinite(value) ? Math.floor(value) : 0;
     const clamped = Math.min(Math.max(0, safeVal), Math.max(0, maxAvailable));
     setRequestedResources((prev) => ({
       ...prev,
       [resId]: clamped,
     }));
+    setEditingQtyInput((prev) => {
+      if (rawDraft === undefined) {
+        if (!(resId in prev)) return prev;
+        const next = { ...prev };
+        delete next[resId];
+        return next;
+      }
+      return {
+        ...prev,
+        [resId]: rawDraft === "" ? "" : String(clamped),
+      };
+    });
   };
 
   const validateStep2 = () => {
@@ -243,13 +263,14 @@ export function ReservationModal() {
       setFormError("Bookings must fall within campus operating hours (06:00 to 22:00).");
       return false;
     }
-    if (!Number.isFinite(expectedAttendees) || expectedAttendees < 1) {
+    const parsedAttendees = expectedAttendees ? Number(expectedAttendees) : 0;
+    if (!expectedAttendees || !Number.isFinite(parsedAttendees) || parsedAttendees < 1) {
       setFormError("Expected attendees must be at least 1.");
       return false;
     }
-    if (expectedAttendees > selectedFacility.capacity) {
+    if (parsedAttendees > selectedFacility.capacity) {
       setFormError(
-        `Expected attendees (${expectedAttendees}) exceeds venue capacity (${selectedFacility.capacity}).`
+        `Expected attendees (${parsedAttendees}) exceeds venue capacity (${selectedFacility.capacity}).`
       );
       return false;
     }
@@ -295,7 +316,7 @@ export function ReservationModal() {
         date,
         startTime,
         endTime,
-        expectedAttendees,
+        expectedAttendees: expectedAttendees ? Number(expectedAttendees) : 0,
         resources: resourceList,
       };
 
@@ -638,11 +659,11 @@ export function ReservationModal() {
             <div>
               <Input
                 label="Expected Attendees Count"
-                type="number"
-                min={1}
-                max={selectedFacility.capacity}
+                type="text"
+                inputMode="numeric"
+                pattern="[0-9]*"
                 value={expectedAttendees}
-                onChange={(e) => setExpectedAttendees(Number(e.target.value))}
+                onChange={(e) => setExpectedAttendees(sanitizeWholeNumberInput(e.target.value))}
                 helperText={`Maximum venue limit: ${selectedFacility.capacity}`}
                 required
               />
@@ -728,18 +749,28 @@ export function ReservationModal() {
                       -
                     </button>
                     <input
-                      type="number"
-                      min={0}
-                      max={res.availableQuantity}
+                      type="text"
+                      inputMode="numeric"
+                      pattern="[0-9]*"
                       disabled={isUnavailable}
-                      value={currentQty}
+                      value={res.id in editingQtyInput ? editingQtyInput[res.id] : String(currentQty)}
                       aria-label={`Quantity of ${res.name}`}
-                      onChange={(e) =>
+                      onChange={(e) => {
+                        const clean = sanitizeWholeNumberInput(e.target.value);
                         handleResourceChange(
                           res.id,
-                          Number(e.target.value),
-                          res.availableQuantity
-                        )
+                          clean ? Number(clean) : 0,
+                          res.availableQuantity,
+                          clean
+                        );
+                      }}
+                      onBlur={() =>
+                        setEditingQtyInput((prev) => {
+                          if (!(res.id in prev)) return prev;
+                          const next = { ...prev };
+                          delete next[res.id];
+                          return next;
+                        })
                       }
                       className="w-14 sm:w-16 min-h-[44px] text-center rounded-xl border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-800 font-semibold text-xs sm:text-sm text-zinc-900 dark:text-zinc-100 disabled:opacity-50"
                     />
@@ -800,7 +831,7 @@ export function ReservationModal() {
               </div>
               <div>
                 <span className="text-zinc-400 block">Attendees:</span>
-                <span className="text-zinc-700 dark:text-zinc-300">{expectedAttendees} people</span>
+                <span className="text-zinc-700 dark:text-zinc-300">{expectedAttendees || 0} people</span>
               </div>
             </div>
 

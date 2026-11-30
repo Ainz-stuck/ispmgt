@@ -250,3 +250,8 @@ export function throwMappedRpcError(
   }
   throw err;
 }
+
+/** Strips non-digits and leading zeros while preserving `"0"` or `""` while typing. */
+export function sanitizeWholeNumberInput(raw: string): string {
+  return raw.replace(/\D/g, "").replace(/^0+(?=\d)/, "");
+}

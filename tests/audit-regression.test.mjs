@@ -20,6 +20,7 @@ import {
   MAX_FACILITY_IMAGE_BYTES,
   resolveProfileLoadOutcome,
   safeFacilityImageSrc,
+  sanitizeWholeNumberInput,
   slotOverlapsHour,
   throwMappedRpcError,
   validateFacilityImageUrl,
@@ -242,4 +243,13 @@ test("throwMappedRpcError translates schema cache, domain prefixes, and fallback
   );
   const raw = { code: "42501", message: "permission denied" };
   assert.throws(() => throwMappedRpcError(raw), (err) => err === raw);
+});
+
+test("sanitizeWholeNumberInput allows clearing zero and strips leading zeros when typing", () => {
+  assert.equal(sanitizeWholeNumberInput(""), "");
+  assert.equal(sanitizeWholeNumberInput("0"), "0");
+  assert.equal(sanitizeWholeNumberInput("000"), "0");
+  assert.equal(sanitizeWholeNumberInput("05"), "5");
+  assert.equal(sanitizeWholeNumberInput("50"), "50");
+  assert.equal(sanitizeWholeNumberInput("12a3e-"), "123");
 });
