@@ -63,9 +63,15 @@ export function Input({
   );
 }
 
+export interface SelectOption {
+  value: string;
+  label: string;
+  group?: string;
+}
+
 interface SelectProps extends React.SelectHTMLAttributes<HTMLSelectElement> {
   label: string;
-  options: { value: string; label: string }[];
+  options: SelectOption[];
   helperText?: string;
   error?: string;
 }
@@ -103,10 +109,25 @@ export function Select({
         } ${className}`}
         {...props}
       >
-        {options.map((opt) => (
-          <option key={opt.value} value={opt.value}>
-            {opt.label}
-          </option>
+        {options
+          .filter((opt) => !opt.group)
+          .map((opt) => (
+            <option key={opt.value} value={opt.value}>
+              {opt.label}
+            </option>
+          ))}
+        {Array.from(
+          new Set(options.map((opt) => opt.group).filter((g): g is string => Boolean(g)))
+        ).map((group) => (
+          <optgroup key={group} label={group}>
+            {options
+              .filter((opt) => opt.group === group)
+              .map((opt) => (
+                <option key={opt.value} value={opt.value}>
+                  {opt.label}
+                </option>
+              ))}
+          </optgroup>
         ))}
       </select>
       {error && (

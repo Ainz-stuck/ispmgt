@@ -164,3 +164,106 @@ export function getRoleQueuePriority(role: UserRole): number {
       return 2;
   }
 }
+
+const CHMSU_DEPARTMENT_GROUPS: ReadonlyArray<readonly [string, readonly string[]]> = [
+  [
+    "College of Arts and Sciences (CAS)",
+    [
+      "College of Arts and Sciences (CAS)",
+      "Bachelor of Arts in English Language",
+      "Bachelor of Arts in Social Science",
+      "Bachelor of Public Administration",
+      "Bachelor of Science in Applied Mathematics",
+      "Bachelor of Science in Psychology",
+    ],
+  ],
+  [
+    "College of Business Management and Accountancy (CBMA)",
+    [
+      "College of Business Management and Accountancy (CBMA)",
+      "Bachelor of Science in Hospitality Management",
+    ],
+  ],
+  [
+    "College of Computer Studies (CCS)",
+    [
+      "College of Computer Studies (CCS)",
+      "Bachelor of Science in Information Systems",
+    ],
+  ],
+  [
+    "College of Education (COED)",
+    [
+      "College of Education (COED)",
+      "Bachelor of Early Childhood Education (BECEd)",
+      "Bachelor of Elementary Education (BEEd)",
+      "Bachelor of Physical Education (BPEd)",
+      "Bachelor of Special Needs Education (BSNEd)",
+      "Bachelor of Secondary Education (BSEd) — Major in English",
+      "Bachelor of Secondary Education (BSEd) — Major in Filipino",
+      "Bachelor of Secondary Education (BSEd) — Major in Mathematics",
+      "Bachelor of Secondary Education (BSEd) — Major in Science",
+      "Bachelor of Technology and Livelihood Education (BTLEd) — Major in Home Economics",
+      "Bachelor of Technology and Livelihood Education (BTLEd) — Major in Industrial Arts",
+    ],
+  ],
+  [
+    "College of Engineering (COE)",
+    [
+      "College of Engineering (COE)",
+      "Bachelor of Science in Civil Engineering",
+    ],
+  ],
+  [
+    "College of Industrial Technology (CIT)",
+    [
+      "College of Industrial Technology (CIT)",
+      "Bachelor of Industrial Technology (BIT) — Major in Apparel and Fashion Technology",
+      "Bachelor of Industrial Technology (BIT) — Major in Architectural Drafting Technology",
+      "Bachelor of Industrial Technology (BIT) — Major in Automotive Technology",
+      "Bachelor of Industrial Technology (BIT) — Major in Culinary Technology",
+      "Bachelor of Industrial Technology (BIT) — Major in Electrical Technology",
+      "Bachelor of Industrial Technology (BIT) — Major in Electronics Technology",
+      "Bachelor of Industrial Technology (BIT) — Major in HVAC/R Technology",
+      "Bachelor of Industrial Technology (BIT) — Major in Mechanical Technology",
+    ],
+  ],
+  [
+    "Graduate / Advanced — Master's Degrees",
+    [
+      "Master in Public Administration (MPA) — Human Resource Management",
+      "Master in Public Administration (MPA) — Urban Planning",
+      "Master of Arts in Education (MAEd) — Educational Management",
+      "Master of Arts in Education (MAEd) — English",
+      "Master of Arts in Education (MAEd) — General Science",
+      "Master of Arts in Education (MAEd) — Mathematics",
+      "Master of Arts in Education (MAEd) — Physical Education",
+      "Master of Arts in Education (MAEd) — Technology and Livelihood Education",
+      "Master in Technology Management (MTM)",
+    ],
+  ],
+  [
+    "Graduate / Advanced — Doctorate Degrees",
+    [
+      "Doctor in Public Administration (DPA)",
+      "Doctor of Education (EdD) in Educational Management",
+      "Doctor of Philosophy (PhD) in Technology Management",
+    ],
+  ],
+];
+
+export const CHMSU_DEPARTMENT_OPTIONS = CHMSU_DEPARTMENT_GROUPS.flatMap(([group, items]) =>
+  items.map((item) => ({ value: item, label: item, group }))
+);
+
+export function buildDepartmentOptions(currentValue?: string) {
+  const base = [
+    { value: "", label: "Select Your Department / College" },
+    ...CHMSU_DEPARTMENT_OPTIONS,
+  ];
+  const trimmed = currentValue?.trim();
+  if (trimmed && !CHMSU_DEPARTMENT_OPTIONS.some((opt) => opt.value === trimmed)) {
+    base.push({ value: trimmed, label: `${trimmed} (Legacy)`, group: "Current Profile" });
+  }
+  return base;
+}

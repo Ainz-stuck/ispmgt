@@ -2,7 +2,7 @@
 
 import React, { useState } from "react";
 import { useApp } from "../../context/AppContext";
-import { isInstitutionalRegistrationEmail } from "../../lib/rbac";
+import { buildDepartmentOptions, isInstitutionalRegistrationEmail } from "../../lib/rbac";
 import { Button } from "../ui/Button";
 import { Input, Select } from "../ui/Input";
 import { ThemeToggle } from "../ui/ThemeToggle";
@@ -38,16 +38,6 @@ export function RegisterPage() {
 
   const [error, setError] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(false);
-
-  const departmentsList = [
-    { value: "", label: "Select Your Department / College" },
-    { value: "College of Computer Studies", label: "College of Computer Studies" },
-    { value: "College of Engineering", label: "College of Engineering" },
-    { value: "Department of Performing Arts", label: "Department of Performing Arts" },
-    { value: "Department of Athletics & Kinesiology", label: "Department of Athletics & Kinesiology" },
-    { value: "College of Business & Administration", label: "College of Business & Administration" },
-    { value: "Central Library Learning Resources", label: "Central Library Learning Resources" },
-  ];
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -221,7 +211,7 @@ export function RegisterPage() {
                   label="Academic Department / College"
                   value={department}
                   onChange={(e) => setDepartment(e.target.value)}
-                  options={departmentsList}
+                  options={buildDepartmentOptions()}
                   required
                 />
                 <Input

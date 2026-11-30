@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
+  buildDepartmentOptions,
   canAccessTab,
   getCampusDateYMD,
   getMinReservationDate,
@@ -261,4 +262,31 @@ test("resolveInitialTheme honors saved preference and falls back to OS preferenc
   assert.equal(resolveInitialTheme(null, true), "dark");
   assert.equal(resolveInitialTheme(null, false), "light");
   assert.equal(resolveInitialTheme("invalid", true), "dark");
+});
+
+test("buildDepartmentOptions groups CHMSU programs cleanly and preserves legacy values", () => {
+  const defaultOpts = buildDepartmentOptions();
+  const groups = new Set(defaultOpts.map((o) => o.group).filter(Boolean));
+  assert.equal(groups.size, 8);
+  assert.ok(defaultOpts.some((o) => o.value === "Bachelor of Science in Information Systems"));
+  assert.ok(
+    defaultOpts.some(
+      (o) =>
+        o.value ===
+        "Bachelor of Industrial Technology (BIT) — Major in HVAC/R Technology"
+    )
+  );
+  assert.ok(defaultOpts.some((o) => o.value === "Doctor of Philosophy (PhD) in Technology Management"));
+
+  const withLegacy = buildDepartmentOptions("Central Library Learning Resources");
+  assert.ok(
+    withLegacy.some(
+      (o) => o.value === "Central Library Learning Resources" && o.group === "Current Profile"
+    )
+  );
+  const withKnown = buildDepartmentOptions("College of Computer Studies (CCS)");
+  assert.equal(
+    withKnown.filter((o) => o.value === "College of Computer Studies (CCS)").length,
+    1
+  );
 });

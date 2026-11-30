@@ -3,11 +3,12 @@
 import React, { useState } from "react";
 import { useApp } from "../../context/AppContext";
 import { getInitials } from "../../lib/utils";
+import { buildDepartmentOptions } from "../../lib/rbac";
 import { Card, CardBody } from "../ui/Card";
 import { Button } from "../ui/Button";
 import { RoleBadge } from "../ui/Badge";
 import { Modal } from "../ui/Modal";
-import { Input } from "../ui/Input";
+import { Input, Select } from "../ui/Input";
 import {
   EnvelopeSimple,
   Phone,
@@ -328,10 +329,11 @@ export function ProfileView() {
             placeholder="+1 (555) 000-0000"
             required
           />
-          <Input
+          <Select
             label="Department / College"
             value={editDept}
             onChange={(e) => setEditDept(e.target.value)}
+            options={buildDepartmentOptions(editDept)}
             required
           />
         </div>
