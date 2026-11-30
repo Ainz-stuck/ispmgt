@@ -43,7 +43,7 @@ async function testIntegration() {
   let adminEmail = process.env.TEST_ADMIN_EMAIL;
   let adminPassword = process.env.TEST_ADMIN_PASSWORD;
 
-  const createdIds = { reservations: [], logs: [], notifications: [] };
+  const createdIds = { reservations: [], logs: [], notifications: [], borrowers: [] };
   const ephemeralUsers = [];
 
   if (!studentEmail || !studentPassword || !adminEmail || !adminPassword) {
@@ -253,6 +253,7 @@ async function testIntegration() {
     const borrowItem = availResList?.[0];
     if (borrowItem) {
       const borrowId = `int-eb-${runTag}`;
+      createdIds.borrowers.push(borrowId);
       const { error: ebCreateErr } = await studentClient.rpc("create_equipment_borrow_tx", {
         p_id: borrowId,
         p_borrow_code: `EB-INT-${runTag.slice(-4)}`,
@@ -299,11 +300,15 @@ async function testIntegration() {
         p_borrow_id: borrowId,
       });
       if (ebDelErr) throw new Error(`delete_equipment_borrow_tx failed: ${ebDelErr.message}`);
+      createdIds.borrowers.length = 0;
       console.log("✓ equipment_store.borrowers create -> approve -> return -> delete passed");
     }
 
     console.log("\n>>> ALL SUPABASE INTEGRATION & RPC TESTS PASSED PERFECTLY! <<<");
   } finally {
+    for (const borrowId of createdIds.borrowers) {
+      await adminClient.rpc("delete_equipment_borrow_tx", { p_borrow_id: borrowId }).catch(() => {});
+    }
     await studentClient.auth.signOut().catch(() => {});
     await adminClient.auth.signOut().catch(() => {});
     if (svc) {
