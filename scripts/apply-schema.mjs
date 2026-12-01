@@ -33,6 +33,13 @@ async function main() {
   }
 
   const projectRef = getProjectRef(process.env.NEXT_PUBLIC_SUPABASE_URL);
+
+  if (process.argv.includes("--check")) {
+    await supabaseMgmtFetch(token, `/projects/${projectRef}/config/auth`);
+    console.log(`Verified Supabase Management token for project ${projectRef} (read-only).`);
+    return;
+  }
+
   const schemaPath = path.resolve(process.cwd(), "supabase_schema.sql");
   const query = fs.readFileSync(schemaPath, "utf8");
 
