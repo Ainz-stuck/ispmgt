@@ -424,7 +424,7 @@ export function ResourcesView() {
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-1.5">
-            {(["ALL", "PENDING", "BORROWED", "RETURNED"] as const).map((status) => (
+            {(["ALL", "PENDING", "BORROWED", "RETURNED", "REJECTED"] as const).map((status) => (
               <button
                 key={status}
                 type="button"

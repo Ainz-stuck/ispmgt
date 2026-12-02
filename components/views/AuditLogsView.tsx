@@ -19,6 +19,7 @@ const ACTION_LABELS: Record<string, string> = {
   SUBMITTED: "Submitted",
   APPROVED: "Approved",
   REJECTED: "Rejected",
+  COMPLETED: "Completed",
   RESERVATION_UPDATED: "Booking Edited",
   RESERVATION_DELETED: "Booking Deleted",
   STATUS_OVERRIDE: "Status Override",

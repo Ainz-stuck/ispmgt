@@ -9,13 +9,6 @@ export function getInitials(name?: string | null): string {
   return `${parts[0][0]}${parts[parts.length - 1][0]}`.toUpperCase();
 }
 
-export function getLocalYMD(date: Date = new Date()): string {
-  const year = date.getFullYear();
-  const month = String(date.getMonth() + 1).padStart(2, "0");
-  const day = String(date.getDate()).padStart(2, "0");
-  return `${year}-${month}-${day}`;
-}
-
 export const MAX_FACILITY_IMAGE_BYTES = 1_048_576; // 1 MB
 export const ALLOWED_FACILITY_IMAGE_MIME = new Set([
   "image/png",
@@ -118,7 +111,7 @@ export function checkTimeConflict(
   if (existing.id === excludeReservationId) return false;
   if (existing.facilityId !== facilityId) return false;
   if (existing.date !== date) return false;
-  if (existing.status === "REJECTED" || existing.status === "CANCELLED") return false;
+  if (existing.status === "REJECTED" || existing.status === "CANCELLED" || existing.status === "COMPLETED") return false;
 
   const toMinutes = (time: string) => {
     const [h, m] = time.split(":").map(Number);
@@ -156,13 +149,23 @@ export function getErrorMessage(err: unknown, fallback: string): string {
 
 export function getUpcomingFacilitySlots<
   T extends { facilityId: string; date: string; startTime: string; status: string },
->(slots: T[], facilityId: string, todayYMD: string = getLocalYMD()): T[] {
+>(
+  slots: T[],
+  facilityId: string,
+  todayYMD: string = new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Asia/Manila",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).format(new Date())
+): T[] {
   return slots
     .filter(
       (r) =>
         r.facilityId === facilityId &&
         r.status !== "CANCELLED" &&
         r.status !== "REJECTED" &&
+        r.status !== "COMPLETED" &&
         r.date >= todayYMD
     )
     .sort((a, b) => a.date.localeCompare(b.date) || a.startTime.localeCompare(b.startTime));
@@ -170,7 +173,8 @@ export function getUpcomingFacilitySlots<
 
 export function computeLeadDays(eventDate: string, submittedAt: string): number | null {
   if (!eventDate || !submittedAt) return null;
-  const eventMs = new Date(`${eventDate}T00:00:00`).getTime();
+  // Anchor eventDate to campus midnight (Asia/Manila UTC+8) regardless of browser timezone.
+  const eventMs = new Date(`${eventDate}T00:00:00+08:00`).getTime();
   // Bare "YYYY-MM-DD HH:MM" strings come from Postgres UTC TIMESTAMPTZ slices.
   const normalizedSubmitted =
     submittedAt.includes("T") || submittedAt.endsWith("Z")

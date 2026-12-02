@@ -39,6 +39,11 @@ export function StatusBadge({ status, className = "" }: StatusBadgeProps) {
         "bg-sky-50 text-sky-800 border-sky-300/80 dark:bg-sky-950/50 dark:text-sky-300 dark:border-sky-800";
       label = "Occupied";
       break;
+    case "COMPLETED":
+      colorClasses =
+        "bg-indigo-50 text-indigo-800 border-indigo-300/80 dark:bg-indigo-950/50 dark:text-indigo-300 dark:border-indigo-800";
+      label = "Completed";
+      break;
   }
 
   return (
@@ -55,6 +60,8 @@ export function StatusBadge({ status, className = "" }: StatusBadgeProps) {
             ? "bg-rose-600 dark:bg-rose-400"
             : status === "BOOKED"
             ? "bg-sky-600 dark:bg-sky-400"
+            : status === "COMPLETED"
+            ? "bg-indigo-600 dark:bg-indigo-400"
             : "bg-zinc-500"
         }`}
       />

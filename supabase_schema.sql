@@ -13,6 +13,7 @@ DROP FUNCTION IF EXISTS public.create_reservation_tx(TEXT, TEXT, TEXT, TEXT, TEX
 DROP FUNCTION IF EXISTS public.approve_reservation_tx(TEXT, TIMESTAMPTZ, TEXT, TEXT, TEXT, TEXT);
 DROP FUNCTION IF EXISTS public.approve_reservation_tx(TEXT, TIMESTAMPTZ, TEXT, TEXT, TEXT);
 DROP FUNCTION IF EXISTS public.reject_reservation_tx(TEXT, TIMESTAMPTZ, TEXT, TEXT, TEXT);
+DROP FUNCTION IF EXISTS public.complete_reservation_tx(TEXT, TIMESTAMPTZ, TEXT);
 DROP FUNCTION IF EXISTS public.update_reservation_tx(TEXT, TEXT, TEXT, TEXT, TEXT, DATE, TEXT, TEXT, INT, JSONB, TEXT, TEXT, TEXT, TEXT);
 DROP FUNCTION IF EXISTS public.update_reservation_tx(TEXT, TEXT, TEXT, TEXT, TEXT, DATE, TEXT, TEXT, INT, JSONB, TEXT, TEXT);
 DROP FUNCTION IF EXISTS public.delete_reservation_tx(TEXT, TEXT, TEXT, TEXT);
@@ -258,13 +259,17 @@ CREATE TABLE IF NOT EXISTS public.reservations (
   end_time TEXT NOT NULL,
   expected_attendees INT NOT NULL DEFAULT 0,
   status TEXT NOT NULL DEFAULT 'PENDING'
-    CHECK (status IN ('PENDING','APPROVED','REJECTED','CANCELLED')),
+    CHECK (status IN ('PENDING','APPROVED','REJECTED','CANCELLED','COMPLETED')),
   submitted_at TIMESTAMPTZ NOT NULL DEFAULT now(),
   reviewed_at TIMESTAMPTZ,
   reviewed_by TEXT,
   rejection_reason TEXT,
   admin_notes TEXT
 );
+
+ALTER TABLE public.reservations DROP CONSTRAINT IF EXISTS reservations_status_check;
+ALTER TABLE public.reservations ADD CONSTRAINT reservations_status_check
+  CHECK (status IN ('PENDING','APPROVED','REJECTED','CANCELLED','COMPLETED'));
 
 CREATE UNIQUE INDEX IF NOT EXISTS idx_reservations_code_unique
   ON public.reservations (reservation_code);
@@ -552,7 +557,7 @@ CREATE TABLE IF NOT EXISTS public.approval_logs (
   actor_name TEXT NOT NULL DEFAULT '',
   actor_role TEXT NOT NULL DEFAULT '',
   action TEXT NOT NULL CHECK (action IN (
-    'SUBMITTED','APPROVED','REJECTED','RESERVATION_UPDATED','RESERVATION_DELETED','STATUS_OVERRIDE',
+    'SUBMITTED','APPROVED','REJECTED','COMPLETED','RESERVATION_UPDATED','RESERVATION_DELETED','STATUS_OVERRIDE',
     'MAINTENANCE_TOGGLE','RESOURCE_CREATED','RESOURCE_DELETED','USER_STATUS_CHANGE','USER_ROLE_CHANGE','FACILITY_DETAILS_UPDATE'
   )),
   timestamp TIMESTAMPTZ NOT NULL DEFAULT now(),
@@ -561,7 +566,7 @@ CREATE TABLE IF NOT EXISTS public.approval_logs (
 
 ALTER TABLE public.approval_logs DROP CONSTRAINT IF EXISTS approval_logs_action_check;
 ALTER TABLE public.approval_logs ADD CONSTRAINT approval_logs_action_check CHECK (action IN (
-  'SUBMITTED','APPROVED','REJECTED','RESERVATION_UPDATED','RESERVATION_DELETED','STATUS_OVERRIDE',
+  'SUBMITTED','APPROVED','REJECTED','COMPLETED','RESERVATION_UPDATED','RESERVATION_DELETED','STATUS_OVERRIDE',
   'MAINTENANCE_TOGGLE','RESOURCE_CREATED','RESOURCE_DELETED','USER_STATUS_CHANGE','USER_ROLE_CHANGE','FACILITY_DETAILS_UPDATE'
 ));
 
@@ -951,6 +956,78 @@ BEGIN
     'Reservation Rejected: ' || v_res.facility_name,
     'Your booking request ' || v_res.reservation_code || ' for "' || v_res.event_name || '" was declined. Reason: ' || p_rejection_reason,
     'RESERVATION_REJECTED', p_reviewed_at, false, v_res.id
+  );
+END;
+$$;
+
+CREATE OR REPLACE FUNCTION public.complete_reservation_tx(
+  p_reservation_id TEXT,
+  p_completed_at TIMESTAMPTZ,
+  p_log_id TEXT
+)
+RETURNS VOID
+LANGUAGE plpgsql
+SECURITY INVOKER
+SET search_path = ''
+AS $$
+DECLARE
+  v_uid UUID := (SELECT auth.uid());
+  v_actor RECORD;
+  v_res RECORD;
+  v_req RECORD;
+  v_restored_items INT := 0;
+BEGIN
+  IF NOT public.is_admin() THEN
+    RAISE EXCEPTION 'FORBIDDEN: Only active Facility Administrators can complete reservations.';
+  END IF;
+
+  SELECT name, role INTO v_actor
+  FROM public.profiles
+  WHERE id = v_uid;
+
+  SELECT r.id, r.reservation_code, r.event_name, r.status, f.name AS facility_name
+  INTO v_res
+  FROM public.reservations r
+  JOIN public.facilities f ON f.id = r.facility_id
+  WHERE r.id = p_reservation_id
+  FOR UPDATE OF r;
+
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'Reservation not found.';
+  END IF;
+  IF v_res.status <> 'APPROVED' THEN
+    RAISE EXCEPTION 'Only approved reservations can be completed (current status: %).', v_res.status;
+  END IF;
+
+  UPDATE public.reservations
+  SET status = 'COMPLETED'
+  WHERE id = p_reservation_id;
+
+  FOR v_req IN
+    SELECT rr.resource_id, SUM(rr.quantity)::INT AS qty
+    FROM public.requested_resources rr
+    WHERE rr.reservation_id = p_reservation_id
+      AND rr.resource_id IS NOT NULL
+      AND rr.quantity > 0
+    GROUP BY rr.resource_id
+    ORDER BY rr.resource_id
+  LOOP
+    UPDATE public.resources
+    SET available_quantity = LEAST(total_quantity, available_quantity + v_req.qty)
+    WHERE id = v_req.resource_id;
+    v_restored_items := v_restored_items + 1;
+  END LOOP;
+
+  INSERT INTO public.approval_logs (
+    id, reservation_id, reservation_code, event_name, facility_name,
+    actor_name, actor_role, action, timestamp, notes
+  ) VALUES (
+    p_log_id, v_res.id, v_res.reservation_code, v_res.event_name, v_res.facility_name,
+    v_actor.name, v_actor.role, 'COMPLETED', p_completed_at,
+    CASE
+      WHEN v_restored_items > 0 THEN 'Event completed and allocated equipment stock returned to inventory.'
+      ELSE 'Event marked completed by administrator.'
+    END
   );
 END;
 $$;

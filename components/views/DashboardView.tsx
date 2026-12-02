@@ -3,8 +3,7 @@
 import React, { useState } from "react";
 import Image from "next/image";
 import { useApp } from "../../context/AppContext";
-import { hasPermission, getRoleQueuePriority } from "../../lib/rbac";
-import { getLocalYMD } from "../../lib/utils";
+import { hasPermission, getRoleQueuePriority, getCampusDateYMD } from "../../lib/rbac";
 import { FacilityCard } from "../facilities/FacilityCard";
 import { StatusBadge, RoleBadge } from "../ui/Badge";
 import { Button } from "../ui/Button";
@@ -59,7 +58,7 @@ export function DashboardView() {
     return (b.submittedAt || "").localeCompare(a.submittedAt || "");
   });
 
-  const todayYMD = getLocalYMD();
+  const todayYMD = getCampusDateYMD();
   const pendingCount = reservations.filter((r) => r.status === "PENDING").length;
   const userPendingCount = userReservations.filter((r) => r.status === "PENDING").length;
   const upcomingCount = userReservations.filter(

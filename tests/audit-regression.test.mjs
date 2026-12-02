@@ -88,6 +88,10 @@ test("checkTimeConflict detects overlaps while allowing adjacent slots, self-edi
     checkTimeConflict({ ...activeSlot, status: "REJECTED" }, "avr", "2026-12-01", "10:00", "12:00"),
     false
   );
+  assert.equal(
+    checkTimeConflict({ ...activeSlot, status: "COMPLETED" }, "avr", "2026-12-01", "10:00", "12:00"),
+    false
+  );
 });
 
 test("getPeakVenue returns None for empty months and selects the highest-usage venue otherwise", () => {
@@ -136,6 +140,7 @@ test("getUpcomingFacilitySlots excludes past, cancelled, rejected, and other-ven
     { id: "past", facilityId: "avr", date: "2026-11-27", startTime: "09:00", status: "APPROVED" },
     { id: "cancelled", facilityId: "avr", date: "2026-11-29", startTime: "09:00", status: "CANCELLED" },
     { id: "rejected", facilityId: "avr", date: "2026-11-29", startTime: "10:00", status: "REJECTED" },
+    { id: "completed", facilityId: "avr", date: "2026-11-29", startTime: "11:00", status: "COMPLETED" },
     { id: "other", facilityId: "gym", date: "2026-11-29", startTime: "09:00", status: "APPROVED" },
     { id: "later", facilityId: "avr", date: "2026-12-01", startTime: "13:00", status: "PENDING" },
     { id: "today-pm", facilityId: "avr", date: "2026-11-28", startTime: "14:00", status: "APPROVED" },
@@ -154,6 +159,8 @@ test("computeLeadDays parses bare submittedAt timestamps as UTC consistently", (
   const explicitUtc = computeLeadDays("2026-11-28", "2026-11-25T14:32:00Z");
   assert.ok(bareUtc !== null && explicitUtc !== null);
   assert.equal(bareUtc, explicitUtc);
+  // 2026-11-28T00:00:00+08:00 == 2026-11-27T16:00:00Z (exactly 1.0 day after 2026-11-26T16:00:00Z)
+  assert.equal(computeLeadDays("2026-11-28", "2026-11-26T16:00:00Z"), 1);
   assert.equal(computeLeadDays("", "2026-11-25 14:32"), null);
 });
 

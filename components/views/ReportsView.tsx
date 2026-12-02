@@ -2,7 +2,8 @@
 
 import React, { useState } from "react";
 import { useApp } from "../../context/AppContext";
-import { computeLeadDays, getLocalYMD } from "../../lib/utils";
+import { getCampusDateYMD } from "../../lib/rbac";
+import { computeLeadDays } from "../../lib/utils";
 import { Card, CardHeader, CardBody } from "../ui/Card";
 import { Button } from "../ui/Button";
 import {
@@ -17,11 +18,11 @@ export function ReportsView() {
   const { facilities, reservations } = useApp();
 
   const [reportPeriod, setReportPeriod] = useState<string>("TERM_1");
-  const [todayYMD] = useState<string>(() => getLocalYMD());
+  const [todayYMD] = useState<string>(() => getCampusDateYMD());
   const [last30Cutoff] = useState<string>(() =>
-    getLocalYMD(new Date(Date.now() - 30 * 86_400_000))
+    getCampusDateYMD(new Date(Date.now() - 30 * 86_400_000))
   );
-  const [currentYearPrefix] = useState<string>(() => String(new Date().getFullYear()));
+  const currentYearPrefix = todayYMD.slice(0, 4);
 
   const periodReservations = reservations.filter((r) => {
     if (reportPeriod === "LAST_30") {
@@ -101,9 +102,9 @@ export function ReportsView() {
             onChange={(e) => setReportPeriod(e.target.value)}
             className="min-h-[44px] sm:min-h-0 h-11 sm:h-9 px-3 text-xs rounded-xl border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-800 text-zinc-900 dark:text-zinc-100 focus:outline-none focus:ring-2 focus:ring-[#0F5132] flex-1 sm:flex-initial"
           >
-            <option value="TERM_1">Academic Term 1 (Current)</option>
+            <option value="TERM_1">All Recorded Dates</option>
             <option value="LAST_30">Last 30 Days</option>
-            <option value="ANNUAL">Full Academic Year 2026</option>
+            <option value="ANNUAL">Full Academic Year {currentYearPrefix}</option>
           </select>
 
           <Button

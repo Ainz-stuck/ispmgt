@@ -152,6 +152,7 @@ interface AppContextType {
   deleteReservation: (reservationId: string) => Promise<ActionResult>;
   approveReservation: (reservationId: string, notes?: string) => Promise<ActionResult>;
   rejectReservation: (reservationId: string, reason: string) => Promise<ActionResult>;
+  completeReservation: (reservationId: string) => Promise<ActionResult>;
   cancelReservation: (reservationId: string) => Promise<ActionResult>;
 
   // Logs & Notifications
@@ -309,13 +310,14 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
       if (auth.isAuthenticated && authUserId && authUserRole) {
         const canManageUsers = hasPermission(authUserRole, "USERS_MANAGE");
+        const canViewLogs = hasPermission(authUserRole, "AUDIT_LOGS_VIEW");
         const [resrcs, borrowers, users, rsvps, slots, logs, notifs] = await Promise.all([
           db.fetchResources(),
           db.fetchEquipmentBorrowers(),
           canManageUsers ? db.fetchAllUsers() : Promise.resolve([]),
           db.fetchReservations(),
           db.fetchFacilitySchedule(),
-          db.fetchApprovalLogs(),
+          canViewLogs ? db.fetchApprovalLogs() : Promise.resolve([]),
           db.fetchNotifications(authUserId, authUserRole),
         ]);
         setResources(resrcs);
@@ -348,11 +350,16 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     if (!auth.isAuthenticated || !authUserId || !authUserRole) return;
 
+    const canViewLogs = hasPermission(authUserRole, "AUDIT_LOGS_VIEW");
     let active = true;
+    let inFlight = false;
     const pending = new Set<string>();
     let timer: ReturnType<typeof setTimeout> | undefined;
 
     const flush = async () => {
+      if (inFlight || pending.size === 0) return;
+      inFlight = true;
+      clearTimeout(timer);
       const tables = new Set(pending);
       pending.clear();
       try {
@@ -360,6 +367,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           const [rsvps, slots] = await Promise.all([db.fetchReservations(), db.fetchFacilitySchedule()]);
           if (!active) return;
           setReservations(rsvps);
+          setScheduleSlots(slots);
+        } else if (tables.has("schedule")) {
+          const slots = await db.fetchFacilitySchedule();
+          if (!active) return;
           setScheduleSlots(slots);
         }
         if (tables.has("equipment_borrowers") || tables.has("resources")) {
@@ -373,13 +384,16 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           if (!active) return;
           setNotifications(notifs);
         }
-        if (tables.has("approval_logs")) {
+        if (canViewLogs && tables.has("approval_logs")) {
           const logs = await db.fetchApprovalLogs();
           if (!active) return;
           setApprovalLogs(logs);
         }
       } catch (err) {
         console.error("Realtime refresh failed:", err);
+      } finally {
+        inFlight = false;
+        if (active && pending.size > 0) flush();
       }
     };
 
@@ -389,14 +403,16 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       timer = setTimeout(flush, 300);
     };
 
+    const tables = ["reservations", "equipment_borrowers", "notifications", "resources"];
+    if (canViewLogs) tables.push("approval_logs");
     const channel = supabase.channel(`app-sync-${authUserId}`);
-    for (const table of ["reservations", "equipment_borrowers", "notifications", "approval_logs", "resources"]) {
+    for (const table of tables) {
       channel.on("postgres_changes", { event: "*", schema: "public", table }, () => queue(table));
     }
     channel.subscribe();
 
-    // Shared calendar includes other users' bookings (hidden by RLS): poll + refocus.
-    const refreshSchedule = () => queue("reservations");
+    // Shared calendar includes other users' bookings (hidden by RLS): poll + refocus schedule only.
+    const refreshSchedule = () => queue("schedule");
     const onVisible = () => document.visibilityState === "visible" && refreshSchedule();
     const interval = setInterval(refreshSchedule, 60_000);
     document.addEventListener("visibilitychange", onVisible);
@@ -906,6 +922,36 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     }
   };
 
+  const completeReservation = async (reservationId: string): Promise<ActionResult> => {
+    if (!hasPermission(currentUser.role, "RESERVATION_APPROVE")) {
+      return { success: false, error: "Forbidden: Only Facility Administrators can complete reservations." };
+    }
+    const target = reservations.find((r) => r.id === reservationId);
+    if (!target) return { success: false, error: "Reservation not found." };
+
+    try {
+      const newLog = await db.completeReservationRecord(target, currentUser);
+      setReservations((prev) =>
+        prev.map((r) => (r.id === reservationId ? { ...r, status: "COMPLETED" } : r))
+      );
+      setApprovalLogs((prev) => [newLog, ...prev]);
+
+      const [slots, freshResources] = await Promise.all([
+        db.fetchFacilitySchedule(),
+        target.resources.length > 0 ? db.fetchResources() : Promise.resolve(null),
+      ]);
+      setScheduleSlots(slots);
+      if (freshResources) setResources(freshResources);
+
+      return { success: true };
+    } catch (err) {
+      return {
+        success: false,
+        error: getErrorMessage(err, "Failed to complete reservation."),
+      };
+    }
+  };
+
   const cancelReservation = async (reservationId: string): Promise<ActionResult> => {
     try {
       await db.cancelReservationRecord(reservationId);
@@ -1160,6 +1206,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         deleteReservation,
         approveReservation,
         rejectReservation,
+        completeReservation,
         cancelReservation,
         approvalLogs,
         notifications,

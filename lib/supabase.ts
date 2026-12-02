@@ -330,6 +330,14 @@ export interface Database {
         };
         Returns: undefined;
       };
+      complete_reservation_tx: {
+        Args: {
+          p_reservation_id: string;
+          p_completed_at: string;
+          p_log_id: string;
+        };
+        Returns: undefined;
+      };
       update_reservation_tx: {
         Args: {
           p_reservation_id: string;

@@ -2,9 +2,9 @@
 
 import React, { useState, useMemo } from "react";
 import { useApp } from "../../context/AppContext";
-import { hasPermission } from "../../lib/rbac";
+import { getCampusDateYMD, hasPermission } from "../../lib/rbac";
 import { FacilityId, FacilityScheduleEntry, Reservation } from "../../types";
-import { getLocalYMD, getPeakVenue, slotOverlapsHour } from "../../lib/utils";
+import { getPeakVenue, slotOverlapsHour } from "../../lib/utils";
 import { StatusBadge } from "../ui/Badge";
 import { Button } from "../ui/Button";
 import { Card, CardHeader, CardBody } from "../ui/Card";
@@ -126,10 +126,11 @@ export function CalendarView() {
 
   const canBook = hasPermission(currentUser.role, "RESERVATION_CREATE");
 
-  // Navigation State initialized to today's local date
-  const [currentYear, setCurrentYear] = useState<number>(() => new Date().getFullYear());
-  const [currentMonth, setCurrentMonth] = useState<number>(() => new Date().getMonth());
-  const [selectedDate, setSelectedDate] = useState<string>(() => getLocalYMD(new Date()));
+  // Navigation State initialized to today's campus date (Asia/Manila)
+  const [initialToday] = useState<string>(() => getCampusDateYMD());
+  const [currentYear, setCurrentYear] = useState<number>(() => Number(initialToday.slice(0, 4)));
+  const [currentMonth, setCurrentMonth] = useState<number>(() => Number(initialToday.slice(5, 7)) - 1);
+  const [selectedDate, setSelectedDate] = useState<string>(initialToday);
   const [viewMode, setViewMode] = useState<CalendarViewMode>("MONTH");
 
   // Filters & Search
@@ -390,10 +391,10 @@ export function CalendarView() {
   };
 
   const handleToday = () => {
-    const now = new Date();
-    setCurrentYear(now.getFullYear());
-    setCurrentMonth(now.getMonth());
-    setSelectedDate(getLocalYMD(now));
+    const today = getCampusDateYMD();
+    setCurrentYear(Number(today.slice(0, 4)));
+    setCurrentMonth(Number(today.slice(5, 7)) - 1);
+    setSelectedDate(today);
   };
 
   // Selected date events

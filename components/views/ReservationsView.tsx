@@ -28,6 +28,7 @@ export function ReservationsView() {
     openBookingModal,
     openEditBookingModal,
     approveReservation,
+    completeReservation,
     cancelReservation,
     deleteReservation,
     checkConflict,
@@ -65,6 +66,16 @@ export function ReservationsView() {
     setBusyId(null);
     if (!result.success) {
       setActionError(result.error || "Unable to approve reservation.");
+    }
+  };
+
+  const handleCompleteReservation = async (resId: string) => {
+    setActionError(null);
+    setBusyId(resId);
+    const result = await completeReservation(resId);
+    setBusyId(null);
+    if (!result.success) {
+      setActionError(result.error || "Unable to complete reservation.");
     }
   };
 
@@ -187,6 +198,7 @@ export function ReservationsView() {
             <option value="ALL">All Statuses</option>
             <option value="PENDING">Pending Review</option>
             <option value="APPROVED">Approved</option>
+            <option value="COMPLETED">Completed</option>
             <option value="REJECTED">Rejected</option>
             <option value="CANCELLED">Cancelled</option>
           </select>
@@ -314,6 +326,20 @@ export function ReservationsView() {
                       Reject
                     </Button>
                   </>
+                )}
+
+                {/* Admin Complete & Return Equipment */}
+                {isAdmin && res.status === "APPROVED" && (
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    loading={busyId === res.id}
+                    onClick={() => handleCompleteReservation(res.id)}
+                    className="min-h-[44px] px-3 text-xs text-indigo-700 border-indigo-300 hover:bg-indigo-50"
+                    icon={<CheckCircle size={15} weight="bold" />}
+                  >
+                    {res.resources.length > 0 ? "Complete & Return" : "Complete"}
+                  </Button>
                 )}
 
                 {/* Owner Edit & Cancel Pending */}
@@ -495,6 +521,24 @@ export function ReservationsView() {
                                   <XCircle size={14} weight="bold" />
                                 </Button>
                               </>
+                            )}
+
+                            {/* Admin Complete & Return Equipment */}
+                            {isAdmin && res.status === "APPROVED" && (
+                              <Button
+                                variant="outline"
+                                size="sm"
+                                loading={busyId === res.id}
+                                onClick={() => handleCompleteReservation(res.id)}
+                                className="h-7 text-xs px-2 text-indigo-700 border-indigo-300 hover:bg-indigo-50"
+                                title={
+                                  res.resources.length > 0
+                                    ? "Mark completed and return allocated equipment"
+                                    : "Mark event completed"
+                                }
+                              >
+                                {res.resources.length > 0 ? "Return & Complete" : "Complete"}
+                              </Button>
                             )}
 
                             {/* Owner edit & cancel pending */}

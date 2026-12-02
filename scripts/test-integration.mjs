@@ -105,6 +105,7 @@ async function testIntegration() {
       `int-log-r2-${runTag}`,
       `int-log-d1-${runTag}`,
       `int-log-d2-${runTag}`,
+      `int-log-c1-${runTag}`,
     ];
     const notifIds = [
       `int-nu1-${runTag}`,
@@ -117,6 +118,14 @@ async function testIntegration() {
     createdIds.reservations.push(res1Id, res2Id);
     createdIds.logs.push(...logIds);
     createdIds.notifications.push(...notifIds);
+
+    const { data: availResList } = await studentClient
+      .from("resources")
+      .select("id, name, available_quantity, condition")
+      .neq("condition", "UNDER_REPAIR")
+      .gt("available_quantity", 0)
+      .limit(1);
+    const borrowItem = availResList?.[0];
 
     console.log(`2. Creating reservation via create_reservation_tx (${targetFacility.id} on ${testDate})...`);
     const submittedAt = new Date().toISOString();
@@ -132,7 +141,9 @@ async function testIntegration() {
       p_expected_attendees: 10,
       p_submitted_at: submittedAt,
       p_facility_name: targetFacility.name,
-      p_resources: [],
+      p_resources: borrowItem
+        ? [{ id: `int-req-${runTag}`, resource_id: borrowItem.id, name: borrowItem.name, quantity: 1 }]
+        : [],
       p_log_id: logIds[0],
       p_user_notif_id: notifIds[0],
       p_admin_notif_id: notifIds[1],
@@ -238,6 +249,47 @@ async function testIntegration() {
     assert.equal(approvedRow?.status, "APPROVED");
     console.log("✓ approve_reservation_tx transitioned status to APPROVED");
 
+    // Verify cancelling an already-approved booking affects 0 rows (prevents silent UI lie)
+    const { data: staleCancelRows, error: staleCancelErr } = await studentClient
+      .from("reservations")
+      .update({ status: "CANCELLED" })
+      .eq("id", res1Id)
+      .select("id");
+    assert.equal(staleCancelErr, null);
+    assert.equal(staleCancelRows?.length ?? 0, 0);
+    console.log("✓ Stale cancel on APPROVED reservation returned 0 rows (caught by select guard)");
+
+    if (borrowItem) {
+      const { data: deductedRes } = await adminClient
+        .from("resources")
+        .select("available_quantity")
+        .eq("id", borrowItem.id)
+        .single();
+      assert.equal(deductedRes?.available_quantity, borrowItem.available_quantity - 1);
+    }
+
+    const { error: completeErr } = await adminClient.rpc("complete_reservation_tx", {
+      p_reservation_id: res1Id,
+      p_completed_at: new Date().toISOString(),
+      p_log_id: logIds[6],
+    });
+    if (completeErr) throw new Error(`complete_reservation_tx failed: ${completeErr.message}`);
+    const { data: completedRow } = await adminClient
+      .from("reservations")
+      .select("status")
+      .eq("id", res1Id)
+      .single();
+    assert.equal(completedRow?.status, "COMPLETED");
+    if (borrowItem) {
+      const { data: restoredRes } = await adminClient
+        .from("resources")
+        .select("available_quantity")
+        .eq("id", borrowItem.id)
+        .single();
+      assert.equal(restoredRes?.available_quantity, borrowItem.available_quantity);
+    }
+    console.log("✓ complete_reservation_tx transitioned status to COMPLETED and restored stock");
+
     console.log("5. Creating & rejecting reservation 2 via reject_reservation_tx...");
     const { error: create2Err } = await studentClient.rpc("create_reservation_tx", {
       p_id: res2Id,
@@ -291,16 +343,10 @@ async function testIntegration() {
     console.log("✓ delete_reservation_tx removed both test reservations");
 
     console.log("7. Verifying public.equipment_borrowers RPC lifecycle...");
-    const { data: availResList } = await studentClient
-      .from("resources")
-      .select("id, name, available_quantity, condition")
-      .neq("condition", "UNDER_REPAIR")
-      .gt("available_quantity", 0)
-      .limit(1);
-    const borrowItem = availResList?.[0];
     if (borrowItem) {
       const borrowId = `int-eb-${runTag}`;
-      createdIds.borrowers.push(borrowId);
+      const rejectBorrowId = `int-eb-rej-${runTag}`;
+      createdIds.borrowers.push(borrowId, rejectBorrowId);
       const { error: ebCreateErr } = await studentClient.rpc("create_equipment_borrow_tx", {
         p_id: borrowId,
         p_borrow_code: `EB-INT-${runTag.slice(-4)}`,
@@ -310,7 +356,7 @@ async function testIntegration() {
         p_department: "College of Computer Studies (CCS)",
         p_resource_id: borrowItem.id,
         p_quantity: 1,
-        p_purpose: "Automated equipment_store test",
+        p_purpose: "Automated equipment borrow test",
         p_borrow_date: testDate,
         p_due_date: testDate,
         p_notes: "",
@@ -347,8 +393,43 @@ async function testIntegration() {
         p_borrow_id: borrowId,
       });
       if (ebDelErr) throw new Error(`delete_equipment_borrow_tx failed: ${ebDelErr.message}`);
+
+      const { error: ebRejCreateErr } = await studentClient.rpc("create_equipment_borrow_tx", {
+        p_id: rejectBorrowId,
+        p_borrow_code: `EB-REJ-${runTag.slice(-4)}`,
+        p_borrower_name: "Integration Student",
+        p_borrower_type: "STUDENT",
+        p_borrower_id_number: "INT-001",
+        p_department: "College of Computer Studies (CCS)",
+        p_resource_id: borrowItem.id,
+        p_quantity: 1,
+        p_purpose: "Automated equipment rejection test",
+        p_borrow_date: testDate,
+        p_due_date: testDate,
+        p_notes: "",
+      });
+      if (ebRejCreateErr) throw new Error(`create_equipment_borrow_tx (reject) failed: ${ebRejCreateErr.message}`);
+
+      const { error: ebRejErr } = await adminClient.rpc("reject_equipment_borrow_tx", {
+        p_borrow_id: rejectBorrowId,
+        p_notes: "Rejected in integration test",
+      });
+      if (ebRejErr) throw new Error(`reject_equipment_borrow_tx failed: ${ebRejErr.message}`);
+
+      const { data: rejBorrowRow } = await adminClient
+        .from("equipment_borrowers")
+        .select("status")
+        .eq("id", rejectBorrowId)
+        .single();
+      assert.equal(rejBorrowRow?.status, "REJECTED");
+
+      const { error: ebRejDelErr } = await adminClient.rpc("delete_equipment_borrow_tx", {
+        p_borrow_id: rejectBorrowId,
+      });
+      if (ebRejDelErr) throw new Error(`delete_equipment_borrow_tx (reject) failed: ${ebRejDelErr.message}`);
+
       createdIds.borrowers.length = 0;
-      console.log("✓ public.equipment_borrowers create -> approve -> return -> delete passed");
+      console.log("✓ public.equipment_borrowers approve/return + reject lifecycles passed");
     }
 
     console.log("\n>>> ALL SUPABASE INTEGRATION & RPC TESTS PASSED PERFECTLY! <<<");

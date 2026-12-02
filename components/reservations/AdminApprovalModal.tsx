@@ -19,10 +19,12 @@ import {
 export function AdminApprovalModal() {
   const {
     currentUser,
+    reservations,
     selectedReservationForReview,
     setSelectedReservationForReview,
     approveReservation,
     rejectReservation,
+    completeReservation,
     openEditBookingModal,
     checkConflict,
   } = useApp();
@@ -35,6 +37,10 @@ export function AdminApprovalModal() {
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
 
+  const liveReservation = selectedReservationForReview
+    ? reservations.find((r) => r.id === selectedReservationForReview.id) ?? null
+    : null;
+
   useEffect(() => {
     setAdminNotes("");
     setRejectionReason("");
@@ -43,9 +49,15 @@ export function AdminApprovalModal() {
     setIsSubmitting(false);
   }, [selectedReservationForReview?.id]);
 
-  if (!selectedReservationForReview) return null;
+  useEffect(() => {
+    if (selectedReservationForReview && !liveReservation) {
+      setSelectedReservationForReview(null);
+    }
+  }, [selectedReservationForReview, liveReservation, setSelectedReservationForReview]);
 
-  const res = selectedReservationForReview;
+  if (!liveReservation) return null;
+
+  const res = liveReservation;
 
   // Check if there is another reservation colliding
   const conflict = checkConflict(
@@ -89,6 +101,20 @@ export function AdminApprovalModal() {
     setIsRejecting(false);
   };
 
+  const handleComplete = async () => {
+    setIsSubmitting(true);
+    setActionError(null);
+    const result = await completeReservation(res.id);
+    setIsSubmitting(false);
+
+    if (!result.success) {
+      setActionError(result.error || "Failed to complete reservation.");
+      return;
+    }
+
+    setSelectedReservationForReview(null);
+  };
+
   const handleClose = () => {
     if (isSubmitting) return;
     setSelectedReservationForReview(null);
@@ -130,6 +156,20 @@ export function AdminApprovalModal() {
               className="min-h-[44px] sm:min-h-0"
             >
               Edit Reservation
+            </Button>
+          )}
+
+          {canModerate && res.status === "APPROVED" && (
+            <Button
+              variant="primary"
+              size="sm"
+              disabled={isSubmitting}
+              loading={isSubmitting}
+              onClick={handleComplete}
+              className="min-h-[44px] sm:min-h-0"
+              icon={<CheckCircle size={15} weight="bold" />}
+            >
+              {res.resources.length > 0 ? "Complete & Return Stock" : "Mark Completed"}
             </Button>
           )}
 

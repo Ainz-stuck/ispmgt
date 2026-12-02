@@ -53,7 +53,7 @@ export interface ResourceItem {
   unit: string;
 }
 
-export type ReservationStatus = "PENDING" | "APPROVED" | "REJECTED" | "CANCELLED";
+export type ReservationStatus = "PENDING" | "APPROVED" | "REJECTED" | "CANCELLED" | "COMPLETED";
 
 export type BorrowerType = "STUDENT" | "FACULTY" | "STAFF";
 export type BorrowStatus = "PENDING" | "BORROWED" | "RETURNED" | "REJECTED";
@@ -123,6 +123,7 @@ export interface ApprovalLog {
     | "SUBMITTED"
     | "APPROVED"
     | "REJECTED"
+    | "COMPLETED"
     | "RESERVATION_UPDATED"
     | "RESERVATION_DELETED"
     | "STATUS_OVERRIDE"

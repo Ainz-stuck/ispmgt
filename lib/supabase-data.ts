@@ -746,11 +746,44 @@ export async function rejectReservationRecord(
   };
 }
 
+export async function completeReservationRecord(
+  reservation: Reservation,
+  actor: User
+): Promise<ApprovalLog> {
+  const completedAt = new Date().toISOString();
+  const logId = newId("log");
+
+  const { error } = await supabase.rpc("complete_reservation_tx", {
+    p_reservation_id: reservation.id,
+    p_completed_at: completedAt,
+    p_log_id: logId,
+  });
+
+  if (error) throwMappedRpcError(error);
+
+  return {
+    id: logId,
+    reservationId: reservation.id,
+    reservationCode: reservation.reservationCode,
+    eventName: reservation.eventName,
+    facilityName: reservation.facilityName,
+    actorName: actor.name,
+    actorRole: actor.role,
+    action: "COMPLETED",
+    timestamp: completedAt.replace("T", " ").substring(0, 16),
+    notes:
+      reservation.resources.length > 0
+        ? "Event completed and allocated equipment stock returned to inventory."
+        : "Event marked completed by administrator.",
+  };
+}
+
 export async function cancelReservationRecord(reservationId: string): Promise<void> {
-  const { error } = await supabase
+  const { data, error } = await supabase
     .from("reservations")
     .update({ status: "CANCELLED" })
-    .eq("id", reservationId);
+    .eq("id", reservationId)
+    .select("id");
 
   if (error) {
     if (error.message?.includes("FORBIDDEN")) {
@@ -758,6 +791,7 @@ export async function cancelReservationRecord(reservationId: string): Promise<vo
     }
     throw error;
   }
+  assertDeletedRows(data, "Only pending reservations you own can be cancelled.");
 }
 
 export async function updateReservationRecord(
@@ -910,32 +944,6 @@ export async function fetchApprovalLogs(): Promise<ApprovalLog[]> {
 
   if (error) throw error;
   return (data || []).map(mapApprovalLog);
-}
-
-export async function insertApprovalLog(log: Omit<ApprovalLog, "id">): Promise<ApprovalLog> {
-  const id = newId("log");
-  const timestampIso = log.timestamp || new Date().toISOString();
-
-  const { error } = await supabase.from("approval_logs").insert({
-    id,
-    reservation_id: log.reservationId,
-    reservation_code: log.reservationCode,
-    event_name: log.eventName,
-    facility_name: log.facilityName,
-    actor_name: log.actorName,
-    actor_role: log.actorRole,
-    action: log.action,
-    timestamp: timestampIso,
-    notes: log.notes,
-  });
-
-  if (error) throw error;
-
-  return {
-    ...log,
-    id,
-    timestamp: timestampIso.replace("T", " ").substring(0, 16),
-  };
 }
 
 // ==========================================
