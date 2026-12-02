@@ -347,9 +347,15 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   }, [loadAppData]);
 
   // Live sync: refetch affected slices when a subscribed table changes.
+  const refreshUserRef = React.useRef(auth.refreshCurrentUser);
+  useEffect(() => {
+    refreshUserRef.current = auth.refreshCurrentUser;
+  }, [auth.refreshCurrentUser]);
+
   useEffect(() => {
     if (!auth.isAuthenticated || !authUserId || !authUserRole) return;
 
+    const canManageUsers = hasPermission(authUserRole, "USERS_MANAGE");
     const canViewLogs = hasPermission(authUserRole, "AUDIT_LOGS_VIEW");
     let active = true;
     let inFlight = false;
@@ -363,6 +369,20 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       const tables = new Set(pending);
       pending.clear();
       try {
+        if (tables.has("facilities")) {
+          const facs = await db.fetchFacilities();
+          if (!active) return;
+          setFacilities(facs);
+        }
+        if (tables.has("profiles")) {
+          if (canManageUsers) {
+            const users = await db.fetchAllUsers();
+            if (!active) return;
+            setAllUsers(users);
+          }
+          await refreshUserRef.current();
+          if (!active) return;
+        }
         if (tables.has("reservations")) {
           const [rsvps, slots] = await Promise.all([db.fetchReservations(), db.fetchFacilitySchedule()]);
           if (!active) return;
@@ -403,7 +423,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       timer = setTimeout(flush, 300);
     };
 
-    const tables = ["reservations", "equipment_borrowers", "notifications", "resources"];
+    const tables = ["reservations", "equipment_borrowers", "notifications", "resources", "facilities", "profiles"];
     if (canViewLogs) tables.push("approval_logs");
     const channel = supabase.channel(`app-sync-${authUserId}`);
     for (const table of tables) {
@@ -1050,10 +1070,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       if (target.userId !== currentUser.id) {
         return { success: false, error: "Forbidden: You can only delete your own reservations." };
       }
-      if (target.status === "APPROVED") {
+      if (target.status === "APPROVED" || target.status === "COMPLETED") {
         return {
           success: false,
-          error: "Approved bookings cannot be deleted by requesters. Contact an Administrator.",
+          error: "Approved or completed bookings cannot be deleted by requesters. Contact an Administrator.",
         };
       }
     }

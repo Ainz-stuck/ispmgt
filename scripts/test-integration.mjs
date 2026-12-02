@@ -290,6 +290,13 @@ async function testIntegration() {
     }
     console.log("✓ complete_reservation_tx transitioned status to COMPLETED and restored stock");
 
+    const { error: stuDelCompletedErr } = await studentClient.rpc("delete_reservation_tx", {
+      p_reservation_id: res1Id,
+      p_log_id: null,
+    });
+    assert.ok(stuDelCompletedErr, "Student must not be able to delete COMPLETED reservation");
+    console.log("✓ Student delete on COMPLETED reservation blocked by RLS");
+
     console.log("5. Creating & rejecting reservation 2 via reject_reservation_tx...");
     const { error: create2Err } = await studentClient.rpc("create_reservation_tx", {
       p_id: res2Id,

@@ -47,7 +47,7 @@ export function ReservationsView() {
 
   const canDeleteReservation = (res: Reservation) => {
     if (isAdmin) return true;
-    return res.userId === currentUser.id && res.status !== "APPROVED";
+    return res.userId === currentUser.id && res.status !== "APPROVED" && res.status !== "COMPLETED";
   };
 
   const canEditReservation = (res: Reservation) => {

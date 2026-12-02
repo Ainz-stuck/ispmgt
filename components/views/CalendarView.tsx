@@ -164,7 +164,7 @@ export function CalendarView() {
       });
     }
     for (const r of reservations) {
-      if (r.status !== "REJECTED" && r.status !== "CANCELLED" && !map.has(r.id)) {
+      if (r.status !== "REJECTED" && r.status !== "CANCELLED" && r.status !== "COMPLETED" && !map.has(r.id)) {
         map.set(r.id, {
           id: r.id,
           facilityId: r.facilityId,
@@ -195,7 +195,7 @@ export function CalendarView() {
   // Filtered schedule slots
   const filteredReservations = useMemo(() => {
     return mergedScheduleSlots.filter((r) => {
-      if (r.status === "REJECTED" || r.status === "CANCELLED") return false;
+      if (r.status === "REJECTED" || r.status === "CANCELLED" || r.status === "COMPLETED") return false;
 
       if (selectedFacilityFilter !== "ALL" && r.facilityId !== selectedFacilityFilter) {
         return false;

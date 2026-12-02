@@ -206,12 +206,17 @@ export async function updateUserProfile(userId: string, data: Partial<User>): Pr
 
   if (Object.keys(updates).length === 0) return;
 
-  const { error } = await supabase
+  const { data: updatedRows, error } = await supabase
     .from("profiles")
     .update(updates)
-    .eq("id", userId);
+    .eq("id", userId)
+    .select("id");
 
   if (error) throw error;
+  assertDeletedRows(
+    updatedRows,
+    "Unable to update profile (account inactive or missing permissions)."
+  );
 }
 
 export async function toggleUserStatus(

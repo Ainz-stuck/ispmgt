@@ -35,7 +35,9 @@ export function ReportsView() {
   });
 
   const totalBookings = periodReservations.length;
-  const approvedCount = periodReservations.filter((r) => r.status === "APPROVED").length;
+  const approvedCount = periodReservations.filter(
+    (r) => r.status === "APPROVED" || r.status === "COMPLETED"
+  ).length;
   const rejectedCount = periodReservations.filter((r) => r.status === "REJECTED").length;
   const pendingCount = periodReservations.filter((r) => r.status === "PENDING").length;
 
@@ -44,7 +46,9 @@ export function ReportsView() {
   // Facility usage analytics calculated from filtered reservations
   const facilityStats = facilities.map((f) => {
     const facilityBookings = periodReservations.filter((r) => r.facilityId === f.id);
-    const approved = facilityBookings.filter((r) => r.status === "APPROVED").length;
+    const approved = facilityBookings.filter(
+      (r) => r.status === "APPROVED" || r.status === "COMPLETED"
+    ).length;
     const utilizationPct =
       totalBookings > 0 ? Math.round((facilityBookings.length / totalBookings) * 100) : 0;
 
