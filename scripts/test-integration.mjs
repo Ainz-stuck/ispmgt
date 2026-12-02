@@ -174,14 +174,61 @@ async function testIntegration() {
     });
     if (adminAuthErr) throw new Error(`Admin auth failed: ${adminAuthErr.message}`);
 
-    const { error: approveErr } = await adminClient.rpc("approve_reservation_tx", {
-      p_reservation_id: res1Id,
-      p_reviewed_at: new Date().toISOString(),
-      p_admin_notes: "Integration verification approved",
-      p_log_id: logIds[1],
-      p_notif_id: notifIds[2],
+    await studentClient.realtime.setAuth(authData.session.access_token);
+    let resolveRt;
+    let rejectRt;
+    const rtReceived = new Promise((res, rej) => {
+      resolveRt = res;
+      rejectRt = rej;
     });
-    if (approveErr) throw new Error(`approve_reservation_tx failed: ${approveErr.message}`);
+    const rtChannel = studentClient
+      .channel(`int-rt-${runTag}`)
+      .on(
+        "postgres_changes",
+        { event: "UPDATE", schema: "public", table: "reservations" },
+        (payload) => {
+          if (payload.new?.id === res1Id && payload.new?.status === "APPROVED") {
+            resolveRt(payload.new);
+          }
+        }
+      );
+    await new Promise((res, rej) => {
+      const subTimer = setTimeout(() => rej(new Error("Realtime subscribe timed out")), 10_000);
+      rtChannel.subscribe((status, err) => {
+        if (status === "SUBSCRIBED") {
+          clearTimeout(subTimer);
+          res();
+        } else if (status === "CHANNEL_ERROR" || status === "TIMED_OUT") {
+          clearTimeout(subTimer);
+          rej(new Error(`Realtime subscribe failed: ${status} ${err?.message ?? ""}`));
+        }
+      });
+    });
+
+    try {
+      const { error: approveErr } = await adminClient.rpc("approve_reservation_tx", {
+        p_reservation_id: res1Id,
+        p_reviewed_at: new Date().toISOString(),
+        p_admin_notes: "Integration verification approved",
+        p_log_id: logIds[1],
+        p_notif_id: notifIds[2],
+      });
+      if (approveErr) throw new Error(`approve_reservation_tx failed: ${approveErr.message}`);
+
+      const rtTimer = setTimeout(
+        () => rejectRt(new Error("Realtime UPDATE for APPROVED reservation timed out (10s)")),
+        10_000
+      );
+      try {
+        await rtReceived;
+      } finally {
+        clearTimeout(rtTimer);
+      }
+      console.log("✓ Student received live Realtime UPDATE (APPROVED) without refresh");
+    } finally {
+      await studentClient.removeChannel(rtChannel).catch(() => {});
+      await studentClient.realtime.disconnect().catch(() => {});
+    }
 
     const { data: approvedRow } = await adminClient
       .from("reservations")

@@ -18,6 +18,7 @@ import {
   NavTab,
 } from "../types";
 import { useAuth, RegisterPayload } from "./AuthContext";
+import { supabase } from "../lib/supabase";
 import * as db from "../lib/supabase-data";
 import {
   canAccessTab,
@@ -342,6 +343,72 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     loadAppData();
   }, [loadAppData]);
+
+  // Live sync: refetch affected slices when a subscribed table changes.
+  useEffect(() => {
+    if (!auth.isAuthenticated || !authUserId || !authUserRole) return;
+
+    let active = true;
+    const pending = new Set<string>();
+    let timer: ReturnType<typeof setTimeout> | undefined;
+
+    const flush = async () => {
+      const tables = new Set(pending);
+      pending.clear();
+      try {
+        if (tables.has("reservations")) {
+          const [rsvps, slots] = await Promise.all([db.fetchReservations(), db.fetchFacilitySchedule()]);
+          if (!active) return;
+          setReservations(rsvps);
+          setScheduleSlots(slots);
+        }
+        if (tables.has("equipment_borrowers") || tables.has("resources")) {
+          const [resrcs, borrowers] = await Promise.all([db.fetchResources(), db.fetchEquipmentBorrowers()]);
+          if (!active) return;
+          setResources(resrcs);
+          setEquipmentBorrowers(borrowers);
+        }
+        if (tables.has("notifications")) {
+          const notifs = await db.fetchNotifications(authUserId, authUserRole);
+          if (!active) return;
+          setNotifications(notifs);
+        }
+        if (tables.has("approval_logs")) {
+          const logs = await db.fetchApprovalLogs();
+          if (!active) return;
+          setApprovalLogs(logs);
+        }
+      } catch (err) {
+        console.error("Realtime refresh failed:", err);
+      }
+    };
+
+    const queue = (table: string) => {
+      pending.add(table);
+      clearTimeout(timer);
+      timer = setTimeout(flush, 300);
+    };
+
+    const channel = supabase.channel(`app-sync-${authUserId}`);
+    for (const table of ["reservations", "equipment_borrowers", "notifications", "approval_logs", "resources"]) {
+      channel.on("postgres_changes", { event: "*", schema: "public", table }, () => queue(table));
+    }
+    channel.subscribe();
+
+    // Shared calendar includes other users' bookings (hidden by RLS): poll + refocus.
+    const refreshSchedule = () => queue("reservations");
+    const onVisible = () => document.visibilityState === "visible" && refreshSchedule();
+    const interval = setInterval(refreshSchedule, 60_000);
+    document.addEventListener("visibilitychange", onVisible);
+
+    return () => {
+      active = false;
+      clearTimeout(timer);
+      clearInterval(interval);
+      document.removeEventListener("visibilitychange", onVisible);
+      supabase.removeChannel(channel);
+    };
+  }, [auth.isAuthenticated, authUserId, authUserRole]);
 
   // Auth wrappers
   const login = async (email: string, pass: string) => {

@@ -1798,5 +1798,20 @@ BEGIN
 END;
 $$;
 
+-- Realtime: broadcast row changes (RLS still filters per subscriber)
+DO $$
+DECLARE t TEXT;
+BEGIN
+  FOREACH t IN ARRAY ARRAY['reservations', 'equipment_borrowers', 'notifications', 'approval_logs', 'resources']
+  LOOP
+    IF NOT EXISTS (
+      SELECT 1 FROM pg_publication_tables
+      WHERE pubname = 'supabase_realtime' AND schemaname = 'public' AND tablename = t
+    ) THEN
+      EXECUTE format('ALTER PUBLICATION supabase_realtime ADD TABLE public.%I', t);
+    END IF;
+  END LOOP;
+END $$;
+
 -- Refresh PostgREST schema cache so newly created/updated RPCs are immediately callable.
 NOTIFY pgrst, 'reload schema';
