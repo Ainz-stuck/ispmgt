@@ -397,14 +397,25 @@ export function CalendarView() {
     setSelectedDate(today);
   };
 
-  // Pick a venue still free during a given hour's overlapping events.
-  const pickFreeFacility = (eventsInHour: CalendarSlot[]): FacilityId | null => {
+  // Pick an available venue free during the hour (checks unfiltered active slots).
+  const pickFreeFacility = (dateStr: string, hourInt: number): FacilityId | null => {
+    const busyIds = new Set(
+      mergedScheduleSlots
+        .filter(
+          (r) =>
+            r.status !== "REJECTED" &&
+            r.status !== "CANCELLED" &&
+            r.status !== "COMPLETED" &&
+            r.date === dateStr &&
+            slotOverlapsHour(r.startTime, r.endTime, hourInt)
+        )
+        .map((r) => r.facilityId)
+    );
     if (selectedFacilityFilter !== "ALL") {
-      return eventsInHour.some((e) => e.facilityId === selectedFacilityFilter)
-        ? null
-        : (selectedFacilityFilter as FacilityId);
+      const target = facilities.find((f) => f.id === selectedFacilityFilter);
+      return target?.status === "AVAILABLE" && !busyIds.has(target.id) ? target.id : null;
     }
-    return facilities.find((f) => !eventsInHour.some((e) => e.facilityId === f.id))?.id ?? null;
+    return facilities.find((f) => f.status === "AVAILABLE" && !busyIds.has(f.id))?.id ?? null;
   };
 
   // Selected date events
@@ -1091,7 +1102,7 @@ export function CalendarView() {
                     const eventsInHour = currentDay.reservations.filter((r) =>
                       slotOverlapsHour(r.startTime, r.endTime, hourInt)
                     );
-                    const freeFacility = canBook ? pickFreeFacility(eventsInHour) : null;
+                    const freeFacility = canBook ? pickFreeFacility(currentDay.dateStr, hourInt) : null;
 
                     return (
                       <div key={hour} className="py-2.5 flex items-start gap-3">
@@ -1184,7 +1195,7 @@ export function CalendarView() {
                           const eventsInHour = d.reservations.filter((r) =>
                             slotOverlapsHour(r.startTime, r.endTime, hourInt)
                           );
-                          const freeFacility = canBook ? pickFreeFacility(eventsInHour) : null;
+                          const freeFacility = canBook ? pickFreeFacility(d.dateStr, hourInt) : null;
 
                           if (eventsInHour.length > 0) {
                             return (
@@ -1403,7 +1414,7 @@ export function CalendarView() {
                             );
                           }
 
-                          if (!canBook) {
+                          if (!canBook || fac.status !== "AVAILABLE") {
                             return (
                               <div
                                 key={`${fac.id}-${hour}`}
