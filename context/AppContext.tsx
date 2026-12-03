@@ -399,7 +399,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           setResources(resrcs);
           setEquipmentBorrowers(borrowers);
         }
-        if (tables.has("notifications")) {
+        if (tables.has("notifications") || tables.has("notification_reads")) {
           const notifs = await db.fetchNotifications(authUserId, authUserRole);
           if (!active) return;
           setNotifications(notifs);
@@ -423,7 +423,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       timer = setTimeout(flush, 300);
     };
 
-    const tables = ["reservations", "equipment_borrowers", "notifications", "resources", "facilities", "profiles"];
+    const tables = ["reservations", "equipment_borrowers", "notifications", "notification_reads", "resources", "facilities", "profiles"];
     if (canViewLogs) tables.push("approval_logs");
     const channel = supabase.channel(`app-sync-${authUserId}`);
     for (const table of tables) {

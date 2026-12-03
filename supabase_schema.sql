@@ -1900,7 +1900,7 @@ $$;
 DO $$
 DECLARE t TEXT;
 BEGIN
-  FOREACH t IN ARRAY ARRAY['reservations', 'equipment_borrowers', 'notifications', 'approval_logs', 'resources', 'facilities', 'profiles']
+  FOREACH t IN ARRAY ARRAY['reservations', 'equipment_borrowers', 'notifications', 'notification_reads', 'approval_logs', 'resources', 'facilities', 'profiles']
   LOOP
     IF NOT EXISTS (
       SELECT 1 FROM pg_publication_tables
