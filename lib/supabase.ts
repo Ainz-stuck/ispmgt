@@ -283,6 +283,7 @@ export interface Database {
           event_name: string;
           user_name: string;
           user_role: string;
+          department: string;
           date: string;
           start_time: string;
           end_time: string;

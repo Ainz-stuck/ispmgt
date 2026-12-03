@@ -164,6 +164,7 @@ export interface FacilityScheduleEntry {
   eventName: string;
   userName: string;
   userRole: UserRole;
+  department?: string;
   date: string;
   startTime: string;
   endTime: string;

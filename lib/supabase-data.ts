@@ -542,6 +542,7 @@ export async function fetchFacilitySchedule(): Promise<FacilityScheduleEntry[]> 
     eventName: row.event_name,
     userName: row.user_name,
     userRole: row.user_role as UserRole,
+    department: row.department || undefined,
     date: row.date,
     startTime: row.start_time,
     endTime: row.end_time,

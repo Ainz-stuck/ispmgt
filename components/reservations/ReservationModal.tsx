@@ -33,6 +33,7 @@ export function ReservationModal() {
     preselectedTime,
     facilities,
     resources,
+    scheduleSlots,
     currentUser,
     createReservation,
     updateReservation,
@@ -602,6 +603,51 @@ export function ReservationModal() {
               </div>
             </div>
           )}
+
+          {/* Occupied Slots on Selected Date (prevents trial-and-error double booking) */}
+          {date &&
+            (() => {
+              const occupied = scheduleSlots
+                .filter(
+                  (s) =>
+                    s.facilityId === selectedFacility.id &&
+                    s.date === date &&
+                    s.id !== editingReservation?.id &&
+                    s.status !== "CANCELLED" &&
+                    s.status !== "REJECTED" &&
+                    s.status !== "COMPLETED"
+                )
+                .sort((a, b) => a.startTime.localeCompare(b.startTime));
+              return (
+                <div className="p-3 rounded-xl bg-zinc-50 dark:bg-zinc-800/40 border border-zinc-200 dark:border-zinc-700 text-xs space-y-1.5">
+                  <div className="font-semibold text-zinc-700 dark:text-zinc-200">
+                    Booked slots on {date} ({occupied.length})
+                  </div>
+                  {occupied.length === 0 ? (
+                    <div className="text-[11px] text-emerald-700 dark:text-emerald-400">
+                      All operating hours (06:00–22:00) are currently open on this date.
+                    </div>
+                  ) : (
+                    <div className="flex flex-wrap gap-1.5">
+                      {occupied.map((s) => (
+                        <span
+                          key={s.id}
+                          className="inline-flex items-center gap-1.5 px-2 py-1 rounded-lg bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-700 text-[11px]"
+                        >
+                          <span className="font-mono font-semibold text-zinc-900 dark:text-zinc-100">
+                            {s.startTime}–{s.endTime}
+                          </span>
+                          <span className="text-zinc-500 truncate max-w-[180px]">
+                            {s.eventName}
+                          </span>
+                          <StatusBadge status={s.status} />
+                        </span>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              );
+            })()}
 
           {/* Role Booking Policy Notice */}
           <div

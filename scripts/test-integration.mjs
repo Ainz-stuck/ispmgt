@@ -151,6 +151,89 @@ async function testIntegration() {
     if (createErr) throw new Error(`create_reservation_tx failed: ${createErr.message}`);
     console.log("✓ create_reservation_tx committed reservation 1");
 
+    if (svc) {
+      const peerTmp = await createEphemeralUser(svc, { role: "STUDENT" });
+      ephemeralUsers.push(peerTmp.id);
+      const peerClient = createClient(supabaseUrl, anonKey, { auth: { persistSession: false } });
+      try {
+        const { data: peerAuth, error: peerAuthErr } = await peerClient.auth.signInWithPassword({
+          email: peerTmp.email,
+          password: peerTmp.password,
+        });
+        if (peerAuthErr) throw peerAuthErr;
+
+        const { data: peerSched, error: peerSchedErr } = await peerClient.rpc("get_facility_schedule");
+        if (peerSchedErr) throw peerSchedErr;
+        const sharedSlot = (peerSched || []).find((s) => s.id === res1Id);
+        assert.ok(sharedSlot, "Another student must see reservation 1 in get_facility_schedule()");
+        assert.equal(sharedSlot.is_owner, false);
+        assert.equal(sharedSlot.event_name, "Integration Verification Event 1");
+        assert.equal(sharedSlot.user_name, profile.name);
+        assert.equal(sharedSlot.department, profile.department);
+        console.log("✓ Second student sees full event title, requester name, and department on shared schedule");
+
+        await peerClient.realtime.setAuth(peerAuth.session.access_token);
+        let resolveBc;
+        let rejectBc;
+        const bcReceived = new Promise((res, rej) => {
+          resolveBc = res;
+          rejectBc = rej;
+        });
+        const bcChannel = peerClient
+          .channel("campus-schedule")
+          .on("broadcast", { event: "schedule_changed" }, () => resolveBc());
+        await new Promise((res, rej) => {
+          const t = setTimeout(() => rej(new Error("Schedule broadcast subscribe timed out")), 10_000);
+          bcChannel.subscribe((status, err) => {
+            if (status === "SUBSCRIBED") {
+              clearTimeout(t);
+              res();
+            } else if (status === "CHANNEL_ERROR" || status === "TIMED_OUT") {
+              clearTimeout(t);
+              rej(new Error(`Schedule broadcast subscribe failed: ${status} ${err?.message ?? ""}`));
+            }
+          });
+        });
+
+        try {
+          const { error: bcCreateErr } = await studentClient.rpc("create_reservation_tx", {
+            p_id: res2Id,
+            p_reservation_code: `US-INT-2-${runTag.slice(-4)}`,
+            p_facility_id: targetFacility.id,
+            p_event_name: "Integration Verification Event 2",
+            p_purpose: "Automated schedule broadcast & rejection check",
+            p_date: testDate,
+            p_start_time: "21:00",
+            p_end_time: "22:00",
+            p_expected_attendees: 8,
+            p_submitted_at: submittedAt,
+            p_facility_name: targetFacility.name,
+            p_resources: [],
+            p_log_id: logIds[2],
+            p_user_notif_id: notifIds[3],
+            p_admin_notif_id: notifIds[4],
+          });
+          if (bcCreateErr) throw new Error(`create_reservation_tx (slot 2) failed: ${bcCreateErr.message}`);
+
+          const bcTimer = setTimeout(
+            () => rejectBc(new Error("schedule_changed broadcast timed out (10s)")),
+            10_000
+          );
+          try {
+            await bcReceived;
+          } finally {
+            clearTimeout(bcTimer);
+          }
+          console.log("✓ Second student received live schedule_changed broadcast (<10s)");
+        } finally {
+          await peerClient.removeChannel(bcChannel).catch(() => {});
+          await peerClient.realtime.disconnect().catch(() => {});
+        }
+      } finally {
+        await peerClient.auth.signOut().catch(() => {});
+      }
+    }
+
     console.log("3. Verifying conflict guard on overlapping slot...");
     createdIds.reservations.push(`int-overlap-${runTag}`);
     createdIds.logs.push(`int-log-ov-${runTag}`);
@@ -297,25 +380,27 @@ async function testIntegration() {
     assert.ok(stuDelCompletedErr, "Student must not be able to delete COMPLETED reservation");
     console.log("✓ Student delete on COMPLETED reservation blocked by RLS");
 
-    console.log("5. Creating & rejecting reservation 2 via reject_reservation_tx...");
-    const { error: create2Err } = await studentClient.rpc("create_reservation_tx", {
-      p_id: res2Id,
-      p_reservation_code: `US-INT-2-${runTag.slice(-4)}`,
-      p_facility_id: targetFacility.id,
-      p_event_name: "Integration Verification Event 2",
-      p_purpose: "Automated rejection path check",
-      p_date: testDate,
-      p_start_time: "21:00",
-      p_end_time: "22:00",
-      p_expected_attendees: 8,
-      p_submitted_at: submittedAt,
-      p_facility_name: targetFacility.name,
-      p_resources: [],
-      p_log_id: logIds[2],
-      p_user_notif_id: notifIds[3],
-      p_admin_notif_id: notifIds[4],
-    });
-    if (create2Err) throw new Error(`create_reservation_tx (slot 2) failed: ${create2Err.message}`);
+    console.log("5. Rejecting reservation 2 via reject_reservation_tx...");
+    if (!svc) {
+      const { error: create2Err } = await studentClient.rpc("create_reservation_tx", {
+        p_id: res2Id,
+        p_reservation_code: `US-INT-2-${runTag.slice(-4)}`,
+        p_facility_id: targetFacility.id,
+        p_event_name: "Integration Verification Event 2",
+        p_purpose: "Automated rejection path check",
+        p_date: testDate,
+        p_start_time: "21:00",
+        p_end_time: "22:00",
+        p_expected_attendees: 8,
+        p_submitted_at: submittedAt,
+        p_facility_name: targetFacility.name,
+        p_resources: [],
+        p_log_id: logIds[2],
+        p_user_notif_id: notifIds[3],
+        p_admin_notif_id: notifIds[4],
+      });
+      if (create2Err) throw new Error(`create_reservation_tx (slot 2) failed: ${create2Err.message}`);
+    }
 
     const { error: rejectErr } = await adminClient.rpc("reject_reservation_tx", {
       p_reservation_id: res2Id,

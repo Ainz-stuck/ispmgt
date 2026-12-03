@@ -3,10 +3,12 @@ DROP TRIGGER IF EXISTS on_auth_user_created ON auth.users;
 DROP TRIGGER IF EXISTS guard_profile_privileged_fields ON public.profiles;
 DROP TRIGGER IF EXISTS check_reservation_overlap ON public.reservations;
 DROP TRIGGER IF EXISTS check_reservation_rbac ON public.reservations;
+DROP TRIGGER IF EXISTS broadcast_schedule_change_trigger ON public.reservations;
 DROP FUNCTION IF EXISTS public.handle_new_user();
 DROP FUNCTION IF EXISTS public.protect_profile_privileged_fields();
 DROP FUNCTION IF EXISTS public.prevent_reservation_overlap();
 DROP FUNCTION IF EXISTS public.guard_reservation_rbac();
+DROP FUNCTION IF EXISTS public.broadcast_schedule_change();
 DROP FUNCTION IF EXISTS public.get_facility_schedule();
 DROP FUNCTION IF EXISTS public.create_reservation_tx(TEXT, TEXT, TEXT, TEXT, TEXT, DATE, TEXT, TEXT, INT, TIMESTAMPTZ, TEXT, TEXT, TEXT, JSONB, TEXT, TEXT, TEXT);
 DROP FUNCTION IF EXISTS public.create_reservation_tx(TEXT, TEXT, TEXT, TEXT, TEXT, DATE, TEXT, TEXT, INT, TIMESTAMPTZ, TEXT, JSONB, TEXT, TEXT, TEXT);
@@ -439,7 +441,7 @@ CREATE TRIGGER check_reservation_overlap
   ON public.reservations
   FOR EACH ROW EXECUTE FUNCTION public.prevent_reservation_overlap();
 
--- Anonymized schedule RPC so all authenticated users can view occupied slots & check conflicts safely
+-- Shared schedule RPC so all authenticated users can view occupied slots & event details to avoid double booking
 CREATE OR REPLACE FUNCTION public.get_facility_schedule()
 RETURNS TABLE (
   id TEXT,
@@ -448,6 +450,7 @@ RETURNS TABLE (
   event_name TEXT,
   user_name TEXT,
   user_role TEXT,
+  department TEXT,
   date DATE,
   start_time TEXT,
   end_time TEXT,
@@ -463,9 +466,10 @@ AS $$
     r.id,
     r.facility_id,
     f.name AS facility_name,
-    CASE WHEN r.user_id = (SELECT auth.uid()) OR public.is_admin() THEN r.event_name ELSE 'Reserved Venue Slot' END AS event_name,
-    CASE WHEN r.user_id = (SELECT auth.uid()) OR public.is_admin() THEN p.name ELSE 'Verified Campus Unit' END AS user_name,
+    r.event_name,
+    p.name AS user_name,
     p.role AS user_role,
+    p.department AS department,
     r.date,
     r.start_time,
     r.end_time,
@@ -478,6 +482,23 @@ AS $$
     AND r.status IN ('PENDING', 'APPROVED')
     AND r.date >= ((date_trunc('month', now() AT TIME ZONE 'Asia/Manila'))::date - 31);
 $$;
+
+-- Instant schedule refresh signal for all open calendars without leaking row payloads across RLS
+CREATE OR REPLACE FUNCTION public.broadcast_schedule_change()
+RETURNS TRIGGER
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = ''
+AS $$
+BEGIN
+  PERFORM realtime.send('{}'::jsonb, 'schedule_changed', 'campus-schedule', false);
+  RETURN NULL;
+END;
+$$;
+
+CREATE TRIGGER broadcast_schedule_change_trigger
+  AFTER INSERT OR UPDATE OR DELETE ON public.reservations
+  FOR EACH STATEMENT EXECUTE FUNCTION public.broadcast_schedule_change();
 
 CREATE INDEX IF NOT EXISTS idx_reservations_status_date
   ON public.reservations (status, date);

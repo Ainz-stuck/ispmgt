@@ -431,7 +431,13 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     }
     channel.subscribe();
 
-    // Shared calendar includes other users' bookings (hidden by RLS): poll + refocus schedule only.
+    // Shared calendar broadcast wakes all clients <1s when any user reserves, updates, or cancels.
+    const scheduleChannel = supabase
+      .channel("campus-schedule")
+      .on("broadcast", { event: "schedule_changed" }, () => queue("schedule"))
+      .subscribe();
+
+    // Backup poll + refocus in case a WebSocket message is missed while offline.
     const refreshSchedule = () => queue("schedule");
     const onVisible = () => document.visibilityState === "visible" && refreshSchedule();
     const interval = setInterval(refreshSchedule, 60_000);
@@ -443,6 +449,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       clearInterval(interval);
       document.removeEventListener("visibilitychange", onVisible);
       supabase.removeChannel(channel);
+      supabase.removeChannel(scheduleChannel);
     };
   }, [auth.isAuthenticated, authUserId, authUserRole]);
 

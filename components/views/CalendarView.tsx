@@ -160,7 +160,7 @@ export function CalendarView() {
       map.set(slot.id, {
         ...slot,
         reservationCode: owned?.reservationCode,
-        department: owned?.department,
+        department: owned?.department || slot.department,
       });
     }
     for (const r of reservations) {
@@ -395,6 +395,16 @@ export function CalendarView() {
     setCurrentYear(Number(today.slice(0, 4)));
     setCurrentMonth(Number(today.slice(5, 7)) - 1);
     setSelectedDate(today);
+  };
+
+  // Pick a venue still free during a given hour's overlapping events.
+  const pickFreeFacility = (eventsInHour: CalendarSlot[]): FacilityId | null => {
+    if (selectedFacilityFilter !== "ALL") {
+      return eventsInHour.some((e) => e.facilityId === selectedFacilityFilter)
+        ? null
+        : (selectedFacilityFilter as FacilityId);
+    }
+    return facilities.find((f) => !eventsInHour.some((e) => e.facilityId === f.id))?.id ?? null;
   };
 
   // Selected date events
@@ -1078,51 +1088,48 @@ export function CalendarView() {
                   {OPERATING_HOURS.map((hour) => {
                     const hourInt = parseInt(hour.split(":")[0]);
                     const currentDay = weekDays.find((d) => d.dateStr === selectedDate) || weekDays[0];
-                    const eventInHour = currentDay.reservations.find((r) =>
+                    const eventsInHour = currentDay.reservations.filter((r) =>
                       slotOverlapsHour(r.startTime, r.endTime, hourInt)
                     );
+                    const freeFacility = canBook ? pickFreeFacility(eventsInHour) : null;
 
                     return (
                       <div key={hour} className="py-2.5 flex items-start gap-3">
                         <span className="font-mono text-xs text-zinc-400 w-12 pt-1 shrink-0">{hour}</span>
-                        <div className="flex-1 min-w-0">
-                          {eventInHour ? (
+                        <div className="flex-1 min-w-0 space-y-1.5">
+                          {eventsInHour.map((ev) => (
                             <div
-                              onClick={() => openSlotDetails(eventInHour)}
+                              key={ev.id}
+                              onClick={() => openSlotDetails(ev)}
                               className={`p-3 rounded-xl border ${
-                                reservationById.has(eventInHour.id) ? "cursor-pointer" : ""
+                                reservationById.has(ev.id) ? "cursor-pointer" : ""
                               } ${
-                                VENUE_THEMES[eventInHour.facilityId]?.bg || "bg-emerald-50"
-                              } ${VENUE_THEMES[eventInHour.facilityId]?.border || "border-emerald-300"} space-y-1`}
+                                VENUE_THEMES[ev.facilityId]?.bg || "bg-emerald-50"
+                              } ${VENUE_THEMES[ev.facilityId]?.border || "border-emerald-300"} space-y-1`}
                             >
                               <div className="flex items-center justify-between gap-1">
-                                <span className="font-bold text-xs truncate">{eventInHour.eventName}</span>
-                                <StatusBadge status={eventInHour.status} />
+                                <span className="font-bold text-xs truncate">{ev.eventName}</span>
+                                <StatusBadge status={ev.status} />
                               </div>
                               <div className="text-[11px] text-zinc-500 truncate">
-                                {eventInHour.facilityName} · {eventInHour.startTime} - {eventInHour.endTime}
+                                {ev.facilityName} · {ev.startTime} - {ev.endTime}
                               </div>
                             </div>
-                          ) : canBook ? (
+                          ))}
+                          {freeFacility ? (
                             <button
                               type="button"
-                              onClick={() => {
-                                const targetFacility =
-                                  selectedFacilityFilter !== "ALL"
-                                    ? (selectedFacilityFilter as FacilityId)
-                                    : "function-hall";
-                                openBookingModal(targetFacility, currentDay.dateStr, hour);
-                              }}
+                              onClick={() => openBookingModal(freeFacility, currentDay.dateStr, hour)}
                               className="w-full py-2 px-3 rounded-xl border border-dashed border-zinc-200 dark:border-zinc-700 hover:border-emerald-500 text-left text-xs text-zinc-400 hover:text-[#0F5132] transition-colors flex items-center justify-between min-h-[44px]"
                             >
-                              <span>Available</span>
+                              <span>{eventsInHour.length > 0 ? "Other venues open" : "Available"}</span>
                               <span className="text-[11px] font-semibold text-[#0F5132] dark:text-emerald-400">+ Book</span>
                             </button>
-                          ) : (
+                          ) : eventsInHour.length === 0 ? (
                             <div className="w-full py-2 px-3 rounded-xl border border-dashed border-zinc-200 dark:border-zinc-800 text-xs text-zinc-400 min-h-[44px] flex items-center">
                               Open
                             </div>
-                          )}
+                          ) : null}
                         </div>
                       </div>
                     );
@@ -1174,48 +1181,69 @@ export function CalendarView() {
 
                         {/* 7 Day Slot Cells */}
                         {weekDays.map((d) => {
-                          // Find matching reservation spanning this hour
-                          const eventInHour = d.reservations.find((r) =>
+                          const eventsInHour = d.reservations.filter((r) =>
                             slotOverlapsHour(r.startTime, r.endTime, hourInt)
                           );
+                          const freeFacility = canBook ? pickFreeFacility(eventsInHour) : null;
 
-                          if (eventInHour) {
-                            const theme =
-                              VENUE_THEMES[eventInHour.facilityId] || VENUE_THEMES["function-hall"];
-                            const isFirstHour =
-                              parseInt(eventInHour.startTime.split(":")[0]) === hourInt;
-
+                          if (eventsInHour.length > 0) {
                             return (
                               <div
                                 key={`${d.dateStr}-${hour}`}
-                                onClick={() => openSlotDetails(eventInHour)}
-                                className={`p-1.5 border-r border-zinc-200 dark:border-zinc-800/80 ${
-                                  reservationById.has(eventInHour.id) ? "cursor-pointer" : ""
-                                } ${theme.bg} transition-all`}
-                                title={`${eventInHour.eventName} (${eventInHour.facilityName})`}
+                                className="p-1 border-r border-zinc-200 dark:border-zinc-800/80 space-y-1 flex flex-col justify-between"
                               >
-                                {isFirstHour ? (
-                                  <div className="space-y-0.5">
-                                    <div className="flex items-center justify-between gap-1">
-                                      <span className="font-bold text-[11px] text-zinc-900 dark:text-zinc-100 truncate">
-                                        {eventInHour.eventName}
-                                      </span>
-                                      <StatusBadge status={eventInHour.status} />
-                                    </div>
-                                    <div className="text-[10px] text-zinc-500 truncate">
-                                      {eventInHour.facilityName} · {eventInHour.startTime}-{eventInHour.endTime}
-                                    </div>
-                                  </div>
-                                ) : (
-                                  <div className="w-full h-full flex items-center justify-center opacity-40 text-[10px] text-zinc-400">
-                                    ↓ continuing
-                                  </div>
+                                <div className="space-y-1">
+                                  {eventsInHour.map((ev) => {
+                                    const theme =
+                                      VENUE_THEMES[ev.facilityId] || VENUE_THEMES["function-hall"];
+                                    const isFirstHour =
+                                      parseInt(ev.startTime.split(":")[0]) === hourInt;
+
+                                    return (
+                                      <div
+                                        key={ev.id}
+                                        onClick={() => openSlotDetails(ev)}
+                                        className={`p-1 rounded-lg border ${theme.border} ${theme.bg} ${
+                                          reservationById.has(ev.id) ? "cursor-pointer" : ""
+                                        }`}
+                                        title={`${ev.eventName} (${ev.facilityName} · ${ev.startTime}-${ev.endTime})`}
+                                      >
+                                        {isFirstHour ? (
+                                          <div className="space-y-0.5">
+                                            <div className="flex items-center justify-between gap-1">
+                                              <span className="font-bold text-[10px] text-zinc-900 dark:text-zinc-100 truncate">
+                                                {ev.eventName}
+                                              </span>
+                                              <StatusBadge status={ev.status} />
+                                            </div>
+                                            <div className="text-[10px] text-zinc-500 truncate">
+                                              {ev.facilityName} · {ev.startTime}-{ev.endTime}
+                                            </div>
+                                          </div>
+                                        ) : (
+                                          <div className="text-[9px] text-zinc-500 truncate">
+                                            ↓ {ev.facilityName}
+                                          </div>
+                                        )}
+                                      </div>
+                                    );
+                                  })}
+                                </div>
+                                {freeFacility && (
+                                  <button
+                                    type="button"
+                                    aria-label={`Book open venue at ${hour} on ${d.dateStr}`}
+                                    onClick={() => openBookingModal(freeFacility, d.dateStr, hour)}
+                                    className="w-full py-0.5 rounded border border-dashed border-zinc-300 dark:border-zinc-700 hover:border-emerald-500 text-[10px] font-semibold text-zinc-500 hover:text-[#0F5132] dark:hover:text-emerald-400 transition-colors"
+                                  >
+                                    + Book
+                                  </button>
                                 )}
                               </div>
                             );
                           }
 
-                          if (!canBook) {
+                          if (!freeFacility) {
                             return (
                               <div
                                 key={`${d.dateStr}-${hour}`}
@@ -1225,24 +1253,17 @@ export function CalendarView() {
                           }
 
                           // Empty slot: Click to book
-                          const targetFacility =
-                            selectedFacilityFilter !== "ALL"
-                              ? (selectedFacilityFilter as FacilityId)
-                              : "function-hall";
-
                           return (
                             <div
                               key={`${d.dateStr}-${hour}`}
                               role="button"
                               tabIndex={0}
                               aria-label={`Book slot at ${hour} on ${d.dateStr}`}
-                              onClick={() => {
-                                openBookingModal(targetFacility, d.dateStr, hour);
-                              }}
+                              onClick={() => openBookingModal(freeFacility, d.dateStr, hour)}
                               onKeyDown={(e) => {
                                 if (e.key === "Enter" || e.key === " ") {
                                   e.preventDefault();
-                                  openBookingModal(targetFacility, d.dateStr, hour);
+                                  openBookingModal(freeFacility, d.dateStr, hour);
                                 }
                               }}
                               className="group/slot p-1.5 border-r border-zinc-100 dark:border-zinc-800/60 hover:bg-yellow-100/70 dark:hover:bg-yellow-500/15 cursor-pointer transition-colors flex items-center justify-center focus:outline-none focus-visible:ring-2 focus-visible:ring-[#0F5132]"
@@ -1329,47 +1350,55 @@ export function CalendarView() {
                         {facilities.map((fac) => {
                           const theme = VENUE_THEMES[fac.id] || VENUE_THEMES["function-hall"];
 
-                          // Find event in this facility covering this hour
-                          const eventInSlot = selectedDateEvents.find(
+                          // Find all events in this facility covering this hour (handles split-hour consecutive slots)
+                          const eventsInSlot = selectedDateEvents.filter(
                             (r) =>
                               r.facilityId === fac.id &&
                               slotOverlapsHour(r.startTime, r.endTime, hourInt)
                           );
 
-                          if (eventInSlot) {
-                            const isFirstHour =
-                              parseInt(eventInSlot.startTime.split(":")[0]) === hourInt;
-
+                          if (eventsInSlot.length > 0) {
                             return (
                               <div
                                 key={`${fac.id}-${hour}`}
-                                onClick={() => openSlotDetails(eventInSlot)}
-                                className={`p-2 border-r border-zinc-200 dark:border-zinc-800/80 ${
-                                  reservationById.has(eventInSlot.id) ? "cursor-pointer" : ""
-                                } ${theme.bg} transition-all`}
+                                className={`p-1.5 border-r border-zinc-200 dark:border-zinc-800/80 ${theme.bg} space-y-1 transition-all`}
                               >
-                                {isFirstHour ? (
-                                  <div className="space-y-1">
-                                    <div className="flex items-center justify-between gap-1">
-                                      <span className="font-bold text-xs text-zinc-900 dark:text-zinc-100 truncate">
-                                        {eventInSlot.eventName}
-                                      </span>
-                                      <StatusBadge status={eventInSlot.status} />
+                                {eventsInSlot.map((eventInSlot) => {
+                                  const isFirstHour =
+                                    parseInt(eventInSlot.startTime.split(":")[0]) === hourInt;
+                                  return (
+                                    <div
+                                      key={eventInSlot.id}
+                                      onClick={() => openSlotDetails(eventInSlot)}
+                                      className={
+                                        reservationById.has(eventInSlot.id) ? "cursor-pointer" : ""
+                                      }
+                                    >
+                                      {isFirstHour ? (
+                                        <div className="space-y-1">
+                                          <div className="flex items-center justify-between gap-1">
+                                            <span className="font-bold text-xs text-zinc-900 dark:text-zinc-100 truncate">
+                                              {eventInSlot.eventName}
+                                            </span>
+                                            <StatusBadge status={eventInSlot.status} />
+                                          </div>
+                                          <div className="text-[11px] text-zinc-600 dark:text-zinc-400 font-mono">
+                                            {eventInSlot.startTime} - {eventInSlot.endTime}
+                                          </div>
+                                          <div className="text-[10px] text-zinc-500 truncate">
+                                            {eventInSlot.department
+                                              ? `${eventInSlot.userName} (${eventInSlot.department})`
+                                              : eventInSlot.userName}
+                                          </div>
+                                        </div>
+                                      ) : (
+                                        <div className="h-full flex items-center justify-center text-[10px] text-zinc-400 opacity-50">
+                                          Occupied (cont.)
+                                        </div>
+                                      )}
                                     </div>
-                                    <div className="text-[11px] text-zinc-600 dark:text-zinc-400 font-mono">
-                                      {eventInSlot.startTime} - {eventInSlot.endTime}
-                                    </div>
-                                    <div className="text-[10px] text-zinc-500 truncate">
-                                      {eventInSlot.department
-                                        ? `${eventInSlot.userName} (${eventInSlot.department})`
-                                        : eventInSlot.userName}
-                                    </div>
-                                  </div>
-                                ) : (
-                                  <div className="h-full flex items-center justify-center text-[10px] text-zinc-400 opacity-50">
-                                    Occupied (cont.)
-                                  </div>
-                                )}
+                                  );
+                                })}
                               </div>
                             );
                           }
