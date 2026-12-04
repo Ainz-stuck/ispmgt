@@ -17,7 +17,6 @@ import {
   Plus,
   PlusCircle,
   Users,
-  ShieldCheck,
   CheckCircle,
   Buildings,
   Printer,
