@@ -108,11 +108,13 @@ interface AppContextType {
     returnProofImage: string,
     returnNotes?: string
   ) => Promise<ActionResult>;
+  fetchEquipmentReturnProof: (borrowId?: string) => Promise<Record<string, string>>;
   returnEquipmentBorrow: (
     borrowId: string,
     notes?: string,
     returnProofImage?: string
   ) => Promise<ActionResult>;
+  rejectEquipmentReturnProof: (borrowId: string, notes?: string) => Promise<ActionResult>;
   rejectEquipmentBorrow: (borrowId: string, notes?: string) => Promise<ActionResult>;
   deleteEquipmentBorrow: (borrowId: string) => Promise<ActionResult>;
 
@@ -357,6 +359,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
   // Live sync: refetch affected slices when a subscribed table changes.
   const refreshUserRef = React.useRef(auth.refreshCurrentUser);
+  const syncErrorActiveRef = React.useRef(false);
   useEffect(() => {
     refreshUserRef.current = auth.refreshCurrentUser;
   }, [auth.refreshCurrentUser]);
@@ -418,8 +421,18 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           if (!active) return;
           setApprovalLogs(logs);
         }
+        if (syncErrorActiveRef.current) {
+          syncErrorActiveRef.current = false;
+          setDataError(null);
+        }
       } catch (err) {
         console.error("Realtime refresh failed:", err);
+        if (active) {
+          syncErrorActiveRef.current = true;
+          setDataError(
+            getErrorMessage(err, "Live sync failed to refresh campus data. Please reload if counts look stale.")
+          );
+        }
       } finally {
         inFlight = false;
         if (active && pending.size > 0) flush();
@@ -747,6 +760,14 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     );
   };
 
+  const fetchEquipmentReturnProof = useCallback(
+    async (borrowId?: string): Promise<Record<string, string>> => {
+      if (!hasPermission(currentUser.role, "BORROW_CREATE")) return {};
+      return db.fetchEquipmentReturnProofs(borrowId);
+    },
+    [currentUser.role]
+  );
+
   const returnEquipmentBorrow = (
     borrowId: string,
     notes?: string,
@@ -758,6 +779,16 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     return runBorrowAction(
       () => db.returnEquipmentBorrowRecord(borrowId, notes, returnProofImage),
       "Failed to mark equipment as returned."
+    );
+  };
+
+  const rejectEquipmentReturnProof = (borrowId: string, notes?: string) => {
+    if (!hasPermission(currentUser.role, "BORROW_MANAGE")) {
+      return Promise.resolve({ success: false, error: "Forbidden: Administrator privileges required." });
+    }
+    return runBorrowAction(
+      () => db.rejectEquipmentReturnProofRecord(borrowId, notes),
+      "Failed to reject return photo proof."
     );
   };
 
@@ -1251,7 +1282,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         createEquipmentBorrow,
         approveEquipmentBorrow,
         submitEquipmentReturnProof,
+        fetchEquipmentReturnProof,
         returnEquipmentBorrow,
+        rejectEquipmentReturnProof,
         rejectEquipmentBorrow,
         deleteEquipmentBorrow,
         reservations,

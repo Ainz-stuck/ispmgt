@@ -212,7 +212,7 @@ textarea,
     height: auto !important;
   }
 
-  /* Normalize dark surfaces so dark theme never prints dark backgrounds on white paper */
+  /* Normalize dark surfaces and light ink so dark mode prints crisply on white paper */
   .dark body,
   .dark main,
   .dark [class*="bg-zinc-9"],
@@ -220,6 +220,10 @@ textarea,
     background-color: #ffffff !important;
     color: #111827 !important;
     border-color: #d4d4d8 !important;
+  }
+
+  .dark [class*="text-zinc-"] {
+    color: #111827 !important;
   }
 
   .overflow-x-auto,

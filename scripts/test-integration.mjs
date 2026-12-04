@@ -151,8 +151,10 @@ async function testIntegration() {
     if (createErr) throw new Error(`create_reservation_tx failed: ${createErr.message}`);
     console.log("✓ create_reservation_tx committed reservation 1");
 
+    let peerCreds = null;
     if (svc) {
       const peerTmp = await createEphemeralUser(svc, { role: "STUDENT" });
+      peerCreds = { email: peerTmp.email, password: peerTmp.password };
       ephemeralUsers.push(peerTmp.id);
       const peerClient = createClient(supabaseUrl, anonKey, { auth: { persistSession: false } });
       try {
@@ -478,6 +480,21 @@ async function testIntegration() {
         throw new Error("return_equipment_borrow_tx should reject return when photo proof is missing.");
       }
 
+      if (peerCreds) {
+        const peerClient2 = createClient(supabaseUrl, anonKey, { auth: { persistSession: false } });
+        await peerClient2.auth.signInWithPassword(peerCreds);
+        const { error: crossUserProofErr } = await peerClient2.rpc("submit_equipment_return_proof_tx", {
+          p_borrow_id: borrowId,
+          p_return_proof_image: sampleReturnPhoto,
+          p_return_notes: "Unauthorized tamper attempt",
+        });
+        await peerClient2.auth.signOut().catch(() => {});
+        assert.ok(
+          crossUserProofErr?.message?.includes("FORBIDDEN"),
+          `Expected FORBIDDEN on cross-user return proof, got: ${crossUserProofErr?.message || "success"}`
+        );
+      }
+
       const { error: ebProofErr } = await studentClient.rpc("submit_equipment_return_proof_tx", {
         p_borrow_id: borrowId,
         p_return_proof_image: sampleReturnPhoto,
@@ -492,6 +509,28 @@ async function testIntegration() {
         .single();
       assert.equal(pendingProofRow?.status, "RETURN_PENDING");
       assert.equal(pendingProofRow?.return_proof_image, sampleReturnPhoto);
+
+      const { error: ebRejectProofErr } = await adminClient.rpc("reject_equipment_return_proof_tx", {
+        p_borrow_id: borrowId,
+        p_notes: "Blurry photo test",
+      });
+      if (ebRejectProofErr) {
+        throw new Error(`reject_equipment_return_proof_tx failed: ${ebRejectProofErr.message}`);
+      }
+      const { data: afterRejectProofRow } = await adminClient
+        .from("equipment_borrowers")
+        .select("status, return_proof_image")
+        .eq("id", borrowId)
+        .single();
+      assert.equal(afterRejectProofRow?.status, "BORROWED");
+      assert.equal(afterRejectProofRow?.return_proof_image, null);
+
+      const { error: ebReProofErr } = await studentClient.rpc("submit_equipment_return_proof_tx", {
+        p_borrow_id: borrowId,
+        p_return_proof_image: sampleReturnPhoto,
+        p_return_notes: "Clear photo resubmitted",
+      });
+      if (ebReProofErr) throw new Error(`submit_equipment_return_proof_tx (resubmit) failed: ${ebReProofErr.message}`);
 
       const { error: ebReturnErr } = await adminClient.rpc("return_equipment_borrow_tx", {
         p_borrow_id: borrowId,

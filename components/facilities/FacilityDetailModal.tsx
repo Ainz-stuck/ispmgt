@@ -9,9 +9,8 @@ import { Button } from "../ui/Button";
 import { useApp } from "../../context/AppContext";
 import { hasPermission } from "../../lib/rbac";
 import {
-  ALLOWED_FACILITY_IMAGE_MIME,
+  compressImageFileToDataUrl,
   getUpcomingFacilitySlots,
-  MAX_FACILITY_IMAGE_BYTES,
   safeFacilityImageSrc,
   sanitizeWholeNumberInput,
   validateFacilityImageUrl,
@@ -100,34 +99,18 @@ export function FacilityDetailModal({
   // Filter campus schedule slots for upcoming active bookings at this facility
   const upcomingReservations = getUpcomingFacilitySlots(scheduleSlots, facility.id).slice(0, 4);
 
-  // File upload reader for custom photo (bounded PNG/JPEG/WebP <= 1 MB)
-  const handleImageFileUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+  // File upload reader for custom photo (compressed raster PNG/JPEG/WebP <= 1 MB)
+  const handleImageFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file || !editForm) return;
-    if (!ALLOWED_FACILITY_IMAGE_MIME.has(file.type)) {
-      setSaveError("Unsupported image type. Upload a PNG, JPEG, or WebP file.");
-      e.target.value = "";
-      return;
-    }
-    if (file.size > MAX_FACILITY_IMAGE_BYTES) {
-      setSaveError("Uploaded image exceeds the 1 MB maximum size.");
-      e.target.value = "";
-      return;
-    }
     setSaveError(null);
-    const reader = new FileReader();
-    reader.onload = (event) => {
-      const result = event.target?.result;
-      if (typeof result === "string") {
-        const check = validateFacilityImageUrl(result);
-        if (!check.valid || !check.sanitized) {
-          setSaveError(check.error || "Invalid uploaded image.");
-          return;
-        }
-        setEditForm((prev) => (prev ? { ...prev, image: check.sanitized! } : null));
-      }
-    };
-    reader.readAsDataURL(file);
+    const check = await compressImageFileToDataUrl(file);
+    if (!check.valid || !check.sanitized) {
+      setSaveError(check.error || "Invalid uploaded image.");
+      e.target.value = "";
+      return;
+    }
+    setEditForm((prev) => (prev ? { ...prev, image: check.sanitized! } : null));
   };
 
   // Add & Remove Handlers for Resources

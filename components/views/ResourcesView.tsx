@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import { useApp } from "../../context/AppContext";
 import {
   buildDepartmentOptions,
@@ -74,7 +74,9 @@ export function ResourcesView() {
     createEquipmentBorrow,
     approveEquipmentBorrow,
     submitEquipmentReturnProof,
+    fetchEquipmentReturnProof,
     returnEquipmentBorrow,
+    rejectEquipmentReturnProof,
     rejectEquipmentBorrow,
     deleteEquipmentBorrow,
     currentUser,
@@ -104,6 +106,8 @@ export function ResourcesView() {
   const [returnNotes, setReturnNotes] = useState<string>("");
   const [returnProofError, setReturnProofError] = useState<string | null>(null);
   const [isSubmittingProof, setIsSubmittingProof] = useState(false);
+  const [proofImages, setProofImages] = useState<Record<string, string>>({});
+  const [loadingProofId, setLoadingProofId] = useState<string | null>(null);
   const [previewProofRecord, setPreviewProofRecord] = useState<EquipmentBorrowRecord | null>(null);
   const [isBorrowModalOpen, setIsBorrowModalOpen] = useState(false);
   const [borrowerName, setBorrowerName] = useState("");
@@ -314,11 +318,44 @@ export function ResourcesView() {
     (b) => b.status === "RETURN_PENDING"
   );
   const proofArchiveLoans = equipmentBorrowers.filter(
-    (b) => Boolean(b.returnProofImage) && b.status !== "PENDING"
+    (b) => b.hasReturnProof && b.status !== "PENDING"
   );
   const returnsBadgeCount = canManageBorrowers
     ? pendingVerificationLoans.length
     : returnableLoans.filter((b) => b.status === "BORROWED").length;
+
+  useEffect(() => {
+    if (activeSection !== "returns") return;
+    let active = true;
+    fetchEquipmentReturnProof()
+      .then((map) => {
+        if (active) setProofImages((prev) => ({ ...prev, ...map }));
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [activeSection, equipmentBorrowers, fetchEquipmentReturnProof]);
+
+  const openProofModalForLoan = async (record: EquipmentBorrowRecord) => {
+    const cached = proofImages[record.id];
+    if (cached) {
+      setPreviewProofRecord({ ...record, returnProofImage: cached });
+      return;
+    }
+    setLoadingProofId(record.id);
+    try {
+      const map = await fetchEquipmentReturnProof(record.id);
+      if (map[record.id]) {
+        setProofImages((prev) => ({ ...prev, ...map }));
+        setPreviewProofRecord({ ...record, returnProofImage: map[record.id] });
+      }
+    } catch {
+      setBorrowActionError("Could not load return photo proof.");
+    } finally {
+      setLoadingProofId(null);
+    }
+  };
 
   const openReturnProofPageForLoan = (borrowId: string) => {
     setReturnTargetId(borrowId);
@@ -343,7 +380,7 @@ export function ResourcesView() {
 
   const handleSubmitReturnProof = async (finalizeImmediately = false) => {
     if (isSubmittingProof || !selectedReturnLoan) return;
-    const proofImage = returnProofPreview || selectedReturnLoan.returnProofImage || "";
+    const proofImage = returnProofPreview || proofImages[selectedReturnLoan.id] || "";
     if (!proofImage) {
       setReturnProofError("Please upload or capture a clear photo of the returned equipment.");
       return;
@@ -361,6 +398,7 @@ export function ResourcesView() {
       setReturnProofError(res.error || "Failed to submit return photo proof.");
       return;
     }
+    setProofImages((prev) => ({ ...prev, [selectedReturnLoan.id]: proofImage }));
     setReturnProofPreview("");
     setReturnNotes("");
   };
@@ -656,19 +694,15 @@ export function ResourcesView() {
                           </span>
                         </td>
                         <td className="py-3 px-3">
-                          {b.returnProofImage ? (
+                          {b.hasReturnProof ? (
                             <button
                               type="button"
-                              onClick={() => setPreviewProofRecord(b)}
-                              className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-[#0F5132] dark:text-emerald-400 hover:underline"
+                              disabled={loadingProofId === b.id}
+                              onClick={() => openProofModalForLoan(b)}
+                              className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-[#0F5132] dark:text-emerald-400 hover:underline disabled:opacity-50"
                             >
-                              {/* eslint-disable-next-line @next/next/no-img-element */}
-                              <img
-                                src={b.returnProofImage}
-                                alt={`Return proof for ${b.borrowCode}`}
-                                className="w-8 h-8 rounded object-cover border border-zinc-200 dark:border-zinc-700"
-                              />
-                              <span>View Photo</span>
+                              <ImageIcon size={15} weight="bold" />
+                              <span>{loadingProofId === b.id ? "Loading..." : "View Photo"}</span>
                             </button>
                           ) : (
                             <span className="text-[11px] text-zinc-400">
@@ -714,21 +748,36 @@ export function ResourcesView() {
                                   icon={<Camera size={13} />}
                                   className="text-[11px] h-7 px-2"
                                 >
-                                  {b.returnProofImage ? "Update Proof" : "Return Photo"}
+                                  {b.hasReturnProof ? "Update Proof" : "Return Photo"}
                                 </Button>
                               )}
                             {canManageBorrowers && b.status === "RETURN_PENDING" && (
-                              <Button
-                                size="sm"
-                                variant="primary"
-                                disabled={isBusy}
-                                onClick={() =>
-                                  runRowBorrowAction(b.id, () => returnEquipmentBorrow(b.id))
-                                }
-                                className="text-[11px] h-7 px-2"
-                              >
-                                Verify &amp; Return
-                              </Button>
+                              <>
+                                <Button
+                                  size="sm"
+                                  variant="primary"
+                                  disabled={isBusy}
+                                  onClick={() =>
+                                    runRowBorrowAction(b.id, () => returnEquipmentBorrow(b.id))
+                                  }
+                                  className="text-[11px] h-7 px-2"
+                                >
+                                  Verify &amp; Return
+                                </Button>
+                                <Button
+                                  size="sm"
+                                  variant="outline"
+                                  disabled={isBusy}
+                                  onClick={() =>
+                                    runRowBorrowAction(b.id, () =>
+                                      rejectEquipmentReturnProof(b.id)
+                                    )
+                                  }
+                                  className="text-[11px] h-7 px-2 text-amber-700 border-amber-200"
+                                >
+                                  Request New Photo
+                                </Button>
+                              </>
                             )}
                             {(canManageBorrowers || isOwnerPending) && (
                               <Button
@@ -783,6 +832,7 @@ export function ResourcesView() {
                       onChange={(e) => {
                         setReturnTargetId(e.target.value);
                         setReturnProofPreview("");
+                        setReturnNotes("");
                         setReturnProofError(null);
                       }}
                       options={returnableLoans.map((b) => ({
@@ -868,10 +918,13 @@ export function ResourcesView() {
                         </span>
                       )}
                     </div>
-                    {returnProofPreview || selectedReturnLoan?.returnProofImage ? (
+                    {returnProofPreview || (selectedReturnLoan && proofImages[selectedReturnLoan.id]) ? (
                       // eslint-disable-next-line @next/next/no-img-element
                       <img
-                        src={returnProofPreview || selectedReturnLoan?.returnProofImage}
+                        src={
+                          returnProofPreview ||
+                          (selectedReturnLoan ? proofImages[selectedReturnLoan.id] : "")
+                        }
                         alt="Equipment return proof preview"
                         className="w-full max-h-64 object-contain rounded-xl bg-white dark:bg-zinc-950 border border-zinc-200 dark:border-zinc-800"
                       />
@@ -912,6 +965,7 @@ export function ResourcesView() {
                 <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
                   {proofArchiveLoans.map((item) => {
                     const isBusy = borrowBusyId === item.id;
+                    const photoSrc = proofImages[item.id];
                     return (
                       <div
                         key={item.id}
@@ -919,15 +973,21 @@ export function ResourcesView() {
                       >
                         <button
                           type="button"
-                          onClick={() => setPreviewProofRecord(item)}
+                          onClick={() => openProofModalForLoan(item)}
                           className="relative h-44 w-full bg-zinc-100 dark:bg-zinc-950 overflow-hidden group text-left"
                         >
-                          {/* eslint-disable-next-line @next/next/no-img-element */}
-                          <img
-                            src={item.returnProofImage}
-                            alt={`Return proof for ${item.resourceName}`}
-                            className="w-full h-full object-cover"
-                          />
+                          {photoSrc ? (
+                            // eslint-disable-next-line @next/next/no-img-element
+                            <img
+                              src={photoSrc}
+                              alt={`Return proof for ${item.resourceName}`}
+                              className="w-full h-full object-cover"
+                            />
+                          ) : (
+                            <div className="w-full h-full flex items-center justify-center text-xs text-zinc-400">
+                              Loading return photo...
+                            </div>
+                          )}
                           <span className="absolute bottom-2 right-2 px-2 py-0.5 rounded bg-black/70 text-white text-[10px] font-semibold">
                             Click to Enlarge
                           </span>
@@ -966,18 +1026,33 @@ export function ResourcesView() {
                           </div>
 
                           {canManageBorrowers && item.status === "RETURN_PENDING" && (
-                            <Button
-                              variant="primary"
-                              size="sm"
-                              disabled={isBusy}
-                              onClick={() =>
-                                runRowBorrowAction(item.id, () => returnEquipmentBorrow(item.id))
-                              }
-                              icon={<CheckCircle size={14} weight="bold" />}
-                              className="w-full justify-center mt-2"
-                            >
-                              Verify Photo &amp; Confirm Return
-                            </Button>
+                            <div className="flex flex-col gap-2 mt-2">
+                              <Button
+                                variant="primary"
+                                size="sm"
+                                disabled={isBusy}
+                                onClick={() =>
+                                  runRowBorrowAction(item.id, () => returnEquipmentBorrow(item.id))
+                                }
+                                icon={<CheckCircle size={14} weight="bold" />}
+                                className="w-full justify-center"
+                              >
+                                Verify Photo &amp; Confirm Return
+                              </Button>
+                              <Button
+                                variant="outline"
+                                size="sm"
+                                disabled={isBusy}
+                                onClick={() =>
+                                  runRowBorrowAction(item.id, () =>
+                                    rejectEquipmentReturnProof(item.id)
+                                  )
+                                }
+                                className="w-full justify-center text-amber-700 border-amber-200"
+                              >
+                                Request New Photo
+                              </Button>
+                            </div>
                           )}
                         </div>
                       </div>
@@ -1017,19 +1092,34 @@ export function ResourcesView() {
             {previewProofRecord &&
               canManageBorrowers &&
               previewProofRecord.status === "RETURN_PENDING" && (
-                <Button
-                  variant="primary"
-                  size="sm"
-                  disabled={borrowBusyId === previewProofRecord.id}
-                  onClick={async () => {
-                    const id = previewProofRecord.id;
-                    await runRowBorrowAction(id, () => returnEquipmentBorrow(id));
-                    setPreviewProofRecord(null);
-                  }}
-                  icon={<CheckCircle size={15} weight="bold" />}
-                >
-                  Verify Photo &amp; Confirm Return
-                </Button>
+                <>
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    disabled={borrowBusyId === previewProofRecord.id}
+                    onClick={async () => {
+                      const id = previewProofRecord.id;
+                      await runRowBorrowAction(id, () => rejectEquipmentReturnProof(id));
+                      setPreviewProofRecord(null);
+                    }}
+                    className="text-amber-700 border-amber-200"
+                  >
+                    Request New Photo
+                  </Button>
+                  <Button
+                    variant="primary"
+                    size="sm"
+                    disabled={borrowBusyId === previewProofRecord.id}
+                    onClick={async () => {
+                      const id = previewProofRecord.id;
+                      await runRowBorrowAction(id, () => returnEquipmentBorrow(id));
+                      setPreviewProofRecord(null);
+                    }}
+                    icon={<CheckCircle size={15} weight="bold" />}
+                  >
+                    Verify Photo &amp; Confirm Return
+                  </Button>
+                </>
               )}
           </div>
         }

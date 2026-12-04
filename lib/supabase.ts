@@ -435,7 +435,7 @@ export interface Database {
           returned_at: string | null;
           notes: string | null;
           created_at: string;
-          return_proof_image: string | null;
+          has_return_proof: boolean;
           return_submitted_at: string | null;
           return_notes: string | null;
         }[];
@@ -477,6 +477,13 @@ export interface Database {
           p_borrow_id: string;
           p_notes: string | null;
           p_return_proof_image?: string | null;
+        };
+        Returns: undefined;
+      };
+      reject_equipment_return_proof_tx: {
+        Args: {
+          p_borrow_id: string;
+          p_notes: string | null;
         };
         Returns: undefined;
       };

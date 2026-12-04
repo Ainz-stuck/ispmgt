@@ -77,6 +77,7 @@ export interface EquipmentBorrowRecord {
   borrowedAt?: string;
   returnedAt?: string;
   notes?: string;
+  hasReturnProof: boolean;
   returnProofImage?: string;
   returnSubmittedAt?: string;
   returnNotes?: string;

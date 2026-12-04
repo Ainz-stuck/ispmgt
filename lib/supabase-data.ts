@@ -1209,7 +1209,7 @@ function mapBorrowRow(row: BorrowRow): EquipmentBorrowRecord {
       ? row.returned_at.replace("T", " ").substring(0, 16)
       : undefined,
     notes: row.notes || undefined,
-    returnProofImage: row.return_proof_image || undefined,
+    hasReturnProof: Boolean(row.has_return_proof),
     returnSubmittedAt: row.return_submitted_at
       ? row.return_submitted_at.replace("T", " ").substring(0, 16)
       : undefined,
@@ -1277,6 +1277,29 @@ export async function approveEquipmentBorrowRecord(
   if (error) throwMappedRpcError(error);
 }
 
+export async function fetchEquipmentReturnProofs(
+  borrowId?: string
+): Promise<Record<string, string>> {
+  let query = supabase
+    .from("equipment_borrowers")
+    .select("id, return_proof_image")
+    .not("return_proof_image", "is", null);
+
+  if (borrowId) {
+    query = query.eq("id", borrowId);
+  } else {
+    query = query.order("created_at", { ascending: false }).limit(300);
+  }
+
+  const { data, error } = await query;
+  if (error) throw error;
+  const map: Record<string, string> = {};
+  for (const row of data || []) {
+    if (row.return_proof_image) map[row.id] = row.return_proof_image;
+  }
+  return map;
+}
+
 export async function submitEquipmentReturnProof(
   borrowId: string,
   returnProofImage: string,
@@ -1299,6 +1322,17 @@ export async function returnEquipmentBorrowRecord(
     p_borrow_id: borrowId,
     p_notes: notes?.trim() || null,
     p_return_proof_image: returnProofImage?.trim() || null,
+  });
+  if (error) throwMappedRpcError(error);
+}
+
+export async function rejectEquipmentReturnProofRecord(
+  borrowId: string,
+  notes?: string
+): Promise<void> {
+  const { error } = await supabase.rpc("reject_equipment_return_proof_tx", {
+    p_borrow_id: borrowId,
+    p_notes: notes?.trim() || null,
   });
   if (error) throwMappedRpcError(error);
 }
