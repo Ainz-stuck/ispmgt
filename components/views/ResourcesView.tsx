@@ -323,19 +323,26 @@ export function ResourcesView() {
   const returnsBadgeCount = canManageBorrowers
     ? pendingVerificationLoans.length
     : returnableLoans.filter((b) => b.status === "BORROWED").length;
+  const proofKey = equipmentBorrowers
+    .filter((b) => b.hasReturnProof)
+    .map((b) => `${b.id}:${b.returnSubmittedAt || ""}`)
+    .join(",");
+  const selectedSavedProof = selectedReturnLoan?.hasReturnProof
+    ? proofImages[selectedReturnLoan.id]
+    : undefined;
 
   useEffect(() => {
     if (activeSection !== "returns") return;
     let active = true;
     fetchEquipmentReturnProof()
       .then((map) => {
-        if (active) setProofImages((prev) => ({ ...prev, ...map }));
+        if (active) setProofImages(map);
       })
       .catch(() => {});
     return () => {
       active = false;
     };
-  }, [activeSection, equipmentBorrowers, fetchEquipmentReturnProof]);
+  }, [activeSection, proofKey, fetchEquipmentReturnProof]);
 
   const openProofModalForLoan = async (record: EquipmentBorrowRecord) => {
     const cached = proofImages[record.id];
@@ -380,7 +387,7 @@ export function ResourcesView() {
 
   const handleSubmitReturnProof = async (finalizeImmediately = false) => {
     if (isSubmittingProof || !selectedReturnLoan) return;
-    const proofImage = returnProofPreview || proofImages[selectedReturnLoan.id] || "";
+    const proofImage = returnProofPreview || selectedSavedProof || "";
     if (!proofImage) {
       setReturnProofError("Please upload or capture a clear photo of the returned equipment.");
       return;
@@ -918,13 +925,10 @@ export function ResourcesView() {
                         </span>
                       )}
                     </div>
-                    {returnProofPreview || (selectedReturnLoan && proofImages[selectedReturnLoan.id]) ? (
+                    {returnProofPreview || selectedSavedProof ? (
                       // eslint-disable-next-line @next/next/no-img-element
                       <img
-                        src={
-                          returnProofPreview ||
-                          (selectedReturnLoan ? proofImages[selectedReturnLoan.id] : "")
-                        }
+                        src={returnProofPreview || selectedSavedProof}
                         alt="Equipment return proof preview"
                         className="w-full max-h-64 object-contain rounded-xl bg-white dark:bg-zinc-950 border border-zinc-200 dark:border-zinc-800"
                       />
