@@ -1919,6 +1919,11 @@ BEGIN
       returned_at = now(),
       return_proof_image = v_proof,
       return_submitted_at = COALESCE(v_row.return_submitted_at, now()),
+      return_notes = CASE
+        WHEN v_input_img IS NOT NULL
+          THEN COALESCE(NULLIF(BTRIM(COALESCE(p_notes, '')), ''), v_row.return_notes)
+        ELSE v_row.return_notes
+      END,
       notes = COALESCE(NULLIF(BTRIM(COALESCE(p_notes, '')), ''), notes)
   WHERE id = p_borrow_id;
 END;

@@ -107,6 +107,7 @@ export function ResourcesView() {
   const [returnProofError, setReturnProofError] = useState<string | null>(null);
   const [isSubmittingProof, setIsSubmittingProof] = useState(false);
   const [proofImages, setProofImages] = useState<Record<string, string>>({});
+  const proofVersionsRef = React.useRef<Record<string, string>>({});
   const [loadingProofId, setLoadingProofId] = useState<string | null>(null);
   const [previewProofRecord, setPreviewProofRecord] = useState<EquipmentBorrowRecord | null>(null);
   const [isBorrowModalOpen, setIsBorrowModalOpen] = useState(false);
@@ -325,7 +326,7 @@ export function ResourcesView() {
     : returnableLoans.filter((b) => b.status === "BORROWED").length;
   const proofKey = equipmentBorrowers
     .filter((b) => b.hasReturnProof)
-    .map((b) => `${b.id}:${b.returnSubmittedAt || ""}`)
+    .map((b) => `${b.id}|${b.returnSubmittedAt || ""}`)
     .join(",");
   const selectedSavedProof = selectedReturnLoan?.hasReturnProof
     ? proofImages[selectedReturnLoan.id]
@@ -336,7 +337,14 @@ export function ResourcesView() {
     let active = true;
     fetchEquipmentReturnProof()
       .then((map) => {
-        if (active) setProofImages(map);
+        if (!active) return;
+        const nextVersions: Record<string, string> = {};
+        for (const entry of proofKey ? proofKey.split(",") : []) {
+          const [id, submittedAt] = entry.split("|");
+          if (id) nextVersions[id] = submittedAt || "";
+        }
+        proofVersionsRef.current = nextVersions;
+        setProofImages(map);
       })
       .catch(() => {});
     return () => {
@@ -345,17 +353,22 @@ export function ResourcesView() {
   }, [activeSection, proofKey, fetchEquipmentReturnProof]);
 
   const openProofModalForLoan = async (record: EquipmentBorrowRecord) => {
+    const version = record.returnSubmittedAt || "";
     const cached = proofImages[record.id];
-    if (cached) {
+    if (cached && proofVersionsRef.current[record.id] === version) {
       setPreviewProofRecord({ ...record, returnProofImage: cached });
       return;
     }
     setLoadingProofId(record.id);
+    setBorrowActionError(null);
     try {
       const map = await fetchEquipmentReturnProof(record.id);
       if (map[record.id]) {
+        proofVersionsRef.current[record.id] = version;
         setProofImages((prev) => ({ ...prev, ...map }));
         setPreviewProofRecord({ ...record, returnProofImage: map[record.id] });
+      } else {
+        setBorrowActionError("Return photo proof is no longer available.");
       }
     } catch {
       setBorrowActionError("Could not load return photo proof.");
