@@ -427,13 +427,41 @@ export function CalendarView() {
   };
 
   return (
-    <div className="space-y-6 pb-20">
+    <div className="space-y-6 pb-20 print:pb-0">
+      {/* Dedicated Print Document Header */}
+      <div className="hidden print:flex items-end justify-between border-b-2 border-zinc-900 pb-3 mb-4">
+        <div>
+          <div className="text-[10px] font-mono uppercase tracking-wider text-zinc-600">
+            Carlos Hilado Memorial State University · Talisay Campus
+          </div>
+          <h1 className="text-xl font-bold text-zinc-900">
+            UniSpace Master Campus Schedule ({viewMode})
+          </h1>
+          <div className="text-xs text-zinc-600 mt-0.5">
+            Period:{" "}
+            {viewMode === "MONTH"
+              ? monthName
+              : viewMode === "WEEK"
+              ? `${weekDays[0].dateStr} to ${weekDays[6].dateStr}`
+              : selectedDate}{" "}
+            · Venue:{" "}
+            {selectedFacilityFilter === "ALL"
+              ? "All Venues"
+              : facilities.find((f) => f.id === selectedFacilityFilter)?.name || selectedFacilityFilter}
+          </div>
+        </div>
+        <div className="text-right text-[11px] font-mono text-zinc-600">
+          <div>Total Events: {filteredReservations.length}</div>
+          <div>Status Filter: {selectedStatusFilter}</div>
+        </div>
+      </div>
+
       {/* ========================================================================= */}
       {/* 1. TOP HEADER & COMPREHENSIVE CONTROLS TOOLBAR                             */}
       {/* ========================================================================= */}
-      <div className="space-y-4">
+      <div className="space-y-4 print:space-y-3">
         {/* Title & Quick Actions */}
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 print:hidden">
           <div>
             <div className="inline-flex items-center gap-2 rounded-full px-3 py-1 text-[10px] uppercase tracking-[0.2em] font-semibold bg-emerald-100 text-[#0F5132] dark:bg-emerald-950 dark:text-emerald-300 ring-1 ring-emerald-500/20 mb-1">
               <Sparkle size={12} weight="fill" />
@@ -519,7 +547,7 @@ export function CalendarView() {
         </div>
 
         {/* TOOLBAR CONTROLS BAR: Navigation, View Toggle, Venue & Status Filter, Search */}
-        <div className="p-3 rounded-2xl bg-white dark:bg-zinc-900 border border-zinc-200/90 dark:border-zinc-800 shadow-xs flex flex-col lg:flex-row items-stretch lg:items-center justify-between gap-3">
+        <div className="p-3 rounded-2xl bg-white dark:bg-zinc-900 border border-zinc-200/90 dark:border-zinc-800 shadow-xs flex flex-col lg:flex-row items-stretch lg:items-center justify-between gap-3 print:hidden">
           {/* Left: Dynamic Navigation & Date Header */}
           <div className="flex items-center gap-2">
             <div className="flex items-center gap-1">
@@ -669,7 +697,7 @@ export function CalendarView() {
       {/* 2. MOBILE DAILY VIEW (Screen < 768px)                                     */}
       {/* ========================================================================= */}
       {viewMode === "DAY" && (
-        <div className="block md:hidden space-y-4">
+        <div className="block md:hidden print:hidden space-y-4">
         {/* Scrollable Day Strip */}
         <div className="space-y-2">
           <div className="flex items-center justify-between text-xs px-1">
@@ -972,7 +1000,7 @@ export function CalendarView() {
                     {selectedDate}
                   </span>
                 </CardHeader>
-                <CardBody className="p-4 space-y-3 max-h-[520px] overflow-y-auto no-scrollbar">
+                <CardBody className="p-4 space-y-3 max-h-[520px] overflow-y-auto no-scrollbar print:max-h-none print:overflow-visible">
                   {selectedDateEvents.length === 0 ? (
                     <div className="p-8 text-center text-xs text-zinc-500 space-y-2">
                       <p>All facilities are completely open and available on this date.</p>
@@ -1038,18 +1066,6 @@ export function CalendarView() {
                   )}
                 </CardBody>
               </Card>
-
-              {/* Conflict Guard Badge */}
-              <div className="p-4 bg-emerald-50 dark:bg-emerald-950/20 border border-emerald-200 dark:border-emerald-800 rounded-2xl text-xs space-y-1.5">
-                <div className="flex items-center gap-1.5 font-bold text-[#0F5132] dark:text-emerald-300">
-                  <ShieldCheck size={16} weight="fill" />
-                  <span>Automated Collision Prevention</span>
-                </div>
-                <p className="text-zinc-600 dark:text-zinc-400 text-[11px] leading-relaxed">
-                  UniSpace mathematically audits scheduled intervals in real time. Overlapping requests
-                  for the same facility are stopped automatically.
-                </p>
-              </div>
             </div>
           </div>
         )}
@@ -1071,7 +1087,7 @@ export function CalendarView() {
 
             <CardBody className="p-0">
               {/* Mobile Day-By-Day Timetable (< 768px) */}
-              <div className="block md:hidden">
+              <div className="block md:hidden print:hidden">
                 {/* Day Pill Selector */}
                 <div className="p-2 border-b border-zinc-200 dark:border-zinc-800 flex items-center gap-1.5 overflow-x-auto no-scrollbar bg-zinc-50 dark:bg-zinc-800/40">
                   {weekDays.map((d) => {
@@ -1149,8 +1165,8 @@ export function CalendarView() {
               </div>
 
               {/* Desktop & Tablet Timetable Matrix (hidden md:block) */}
-              <div className="hidden md:block overflow-x-auto">
-                <div className="min-w-[850px]">
+              <div className="hidden md:block print:block overflow-x-auto print:overflow-visible">
+                <div className="md:min-w-[850px] print:min-w-0 print:w-full">
                 {/* 7-Day Header */}
                 <div className="grid grid-cols-8 border-b border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-zinc-800/60 text-xs font-semibold">
                   <div className="p-3 text-center text-zinc-400 uppercase text-[10px] tracking-wider border-r border-zinc-200 dark:border-zinc-800">
@@ -1298,7 +1314,7 @@ export function CalendarView() {
 
         {/* MODE C: DAILY MULTI-VENUE TIMELINE MATRIX */}
         {viewMode === "DAY" && (
-          <div className="hidden md:block">
+          <div className="hidden md:block print:block">
           <Card>
             <CardHeader className="flex items-center justify-between">
               <div className="flex items-center gap-2">
@@ -1310,13 +1326,13 @@ export function CalendarView() {
                   Comparing all campus venues side-by-side
                 </span>
               </div>
-              <div className="text-xs text-zinc-400">
+              <div className="text-xs text-zinc-400 print:hidden">
                 {canBook ? "Click any open green interval to book venue directly" : "Click any occupied event to inspect details"}
               </div>
             </CardHeader>
 
-            <CardBody className="p-0 overflow-x-auto">
-              <div className="min-w-[980px]">
+            <CardBody className="p-0 overflow-x-auto print:overflow-visible">
+              <div className="md:min-w-[980px] print:min-w-0 print:w-full">
                 {/* 6 Venues Column Headers */}
                 <div className="grid grid-cols-7 border-b border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-zinc-800/60 text-xs font-semibold">
                   <div className="p-3 text-center text-zinc-400 uppercase text-[10px] tracking-wider border-r border-zinc-200 dark:border-zinc-800">

@@ -56,7 +56,7 @@ export interface ResourceItem {
 export type ReservationStatus = "PENDING" | "APPROVED" | "REJECTED" | "CANCELLED" | "COMPLETED";
 
 export type BorrowerType = "STUDENT" | "FACULTY" | "STAFF";
-export type BorrowStatus = "PENDING" | "BORROWED" | "RETURNED" | "REJECTED";
+export type BorrowStatus = "PENDING" | "BORROWED" | "RETURN_PENDING" | "RETURNED" | "REJECTED";
 
 export interface EquipmentBorrowRecord {
   id: string;
@@ -77,6 +77,9 @@ export interface EquipmentBorrowRecord {
   borrowedAt?: string;
   returnedAt?: string;
   notes?: string;
+  returnProofImage?: string;
+  returnSubmittedAt?: string;
+  returnNotes?: string;
   createdAt: string;
 }
 
@@ -172,7 +175,7 @@ export interface FacilityScheduleEntry {
   isOwner?: boolean;
 }
 
-export type AuthView = "landing" | "login" | "register" | "forgot-password" | "app";
+export type AuthView = "landing" | "login" | "register" | "forgot-password" | "terms" | "app";
 
 export type NavTab =
   | "dashboard"

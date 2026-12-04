@@ -132,7 +132,7 @@ export function Navbar({ isTabletCollapsed = true, onToggleTabletCollapse }: Nav
       {/* Mobile (< 768px): Hidden                                                 */}
       {/* ========================================================================= */}
       <aside
-        className={`hidden md:flex flex-col fixed inset-y-0 left-0 z-40 bg-white dark:bg-zinc-950 border-r border-zinc-200 dark:border-zinc-800 transition-all duration-300 ease-[cubic-bezier(0.32,0.72,0,1)] ${
+        className={`hidden md:flex print:hidden flex-col fixed inset-y-0 left-0 z-40 bg-white dark:bg-zinc-950 border-r border-zinc-200 dark:border-zinc-800 transition-all duration-300 ease-[cubic-bezier(0.32,0.72,0,1)] ${
           isTabletCollapsed ? "md:w-20 xl:w-64" : "md:w-64 xl:w-64"
         }`}
       >
@@ -277,7 +277,7 @@ export function Navbar({ isTabletCollapsed = true, onToggleTabletCollapse }: Nav
       {/* Placed at top of main view area, responsive to sidebar width             */}
       {/* ========================================================================= */}
       <header
-        className={`hidden md:block sticky top-0 z-30 bg-white/95 dark:bg-zinc-950/95 backdrop-blur-md border-b border-zinc-200 dark:border-zinc-800 transition-all duration-300 ease-[cubic-bezier(0.32,0.72,0,1)] ${
+        className={`hidden md:block print:hidden sticky top-0 z-30 bg-white/95 dark:bg-zinc-950/95 backdrop-blur-md border-b border-zinc-200 dark:border-zinc-800 transition-all duration-300 ease-[cubic-bezier(0.32,0.72,0,1)] ${
           isTabletCollapsed ? "md:pl-20 xl:pl-64" : "md:pl-64 xl:pl-64"
         }`}
       >
@@ -406,7 +406,7 @@ export function Navbar({ isTabletCollapsed = true, onToggleTabletCollapse }: Nav
       {/* 3. MOBILE HEADER (320px - 767px)                                          */}
       {/* Strict Requirement: UniSpace logo, Menu button, Notification, Profile    */}
       {/* ========================================================================= */}
-      <header className="md:hidden sticky top-0 z-40 bg-white/95 dark:bg-zinc-950/95 backdrop-blur-md border-b border-zinc-200 dark:border-zinc-800">
+      <header className="md:hidden print:hidden sticky top-0 z-40 bg-white/95 dark:bg-zinc-950/95 backdrop-blur-md border-b border-zinc-200 dark:border-zinc-800">
         <div className="h-16 px-4 flex items-center justify-between gap-3">
           {/* Left: Menu Button (Hamburger) + UniSpace Logo */}
           <div className="flex items-center gap-3">
@@ -598,7 +598,7 @@ export function Navbar({ isTabletCollapsed = true, onToggleTabletCollapse }: Nav
       {/* ========================================================================= */}
       <nav
         aria-label="Mobile Navigation Bar"
-        className="md:hidden fixed bottom-0 inset-x-0 z-40 bg-white/95 dark:bg-zinc-950/95 backdrop-blur-md border-t border-zinc-200/90 dark:border-zinc-800 pb-[env(safe-area-inset-bottom,0px)] shadow-[0_-4px_20px_rgba(0,0,0,0.06)]"
+        className="md:hidden print:hidden fixed bottom-0 inset-x-0 z-40 bg-white/95 dark:bg-zinc-950/95 backdrop-blur-md border-t border-zinc-200/90 dark:border-zinc-800 pb-[env(safe-area-inset-bottom,0px)] shadow-[0_-4px_20px_rgba(0,0,0,0.06)]"
       >
         <div className="h-16 px-1.5 flex items-center justify-around">
           {/* 1. Home / Dashboard */}

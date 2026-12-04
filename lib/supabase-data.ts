@@ -1209,6 +1209,11 @@ function mapBorrowRow(row: BorrowRow): EquipmentBorrowRecord {
       ? row.returned_at.replace("T", " ").substring(0, 16)
       : undefined,
     notes: row.notes || undefined,
+    returnProofImage: row.return_proof_image || undefined,
+    returnSubmittedAt: row.return_submitted_at
+      ? row.return_submitted_at.replace("T", " ").substring(0, 16)
+      : undefined,
+    returnNotes: row.return_notes || undefined,
     createdAt: row.created_at.replace("T", " ").substring(0, 16),
   };
 }
@@ -1272,13 +1277,28 @@ export async function approveEquipmentBorrowRecord(
   if (error) throwMappedRpcError(error);
 }
 
+export async function submitEquipmentReturnProof(
+  borrowId: string,
+  returnProofImage: string,
+  returnNotes?: string
+): Promise<void> {
+  const { error } = await supabase.rpc("submit_equipment_return_proof_tx", {
+    p_borrow_id: borrowId,
+    p_return_proof_image: returnProofImage.trim(),
+    p_return_notes: returnNotes?.trim() || null,
+  });
+  if (error) throwMappedRpcError(error);
+}
+
 export async function returnEquipmentBorrowRecord(
   borrowId: string,
-  notes?: string
+  notes?: string,
+  returnProofImage?: string
 ): Promise<void> {
   const { error } = await supabase.rpc("return_equipment_borrow_tx", {
     p_borrow_id: borrowId,
     p_notes: notes?.trim() || null,
+    p_return_proof_image: returnProofImage?.trim() || null,
   });
   if (error) throwMappedRpcError(error);
 }

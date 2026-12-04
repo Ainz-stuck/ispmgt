@@ -68,8 +68,71 @@ export function validateFacilityImageUrl(value: string): {
 
   return {
     valid: false,
-    error: "Facility image must be a /images/ path, https:// URL, or PNG/JPEG/WebP file under 1 MB.",
+    error: "Use a relative /images/... path, an https:// URL, or a base64 PNG/JPEG/WebP image.",
   };
+}
+
+export function validateReturnProofDataUrl(value: string): {
+  valid: boolean;
+  sanitized?: string;
+  error?: string;
+} {
+  if (!/^data:image\//i.test((value || "").trim())) {
+    return {
+      valid: false,
+      error: "Return proof must be an uploaded PNG, JPEG, or WebP photo.",
+    };
+  }
+  return validateFacilityImageUrl(value);
+}
+
+export async function compressImageFileToDataUrl(file: File): Promise<{
+  valid: boolean;
+  sanitized?: string;
+  error?: string;
+}> {
+  if (!ALLOWED_FACILITY_IMAGE_MIME.has(file.type)) {
+    return { valid: false, error: "Unsupported image type. Upload a PNG, JPEG, or WebP photo." };
+  }
+
+  const rawDataUrl = await new Promise<string>((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () =>
+      typeof reader.result === "string" ? resolve(reader.result) : reject(new Error("Read failed"));
+    reader.onerror = () => reject(new Error("Could not read selected image file."));
+    reader.readAsDataURL(file);
+  }).catch(() => "");
+
+  if (!rawDataUrl) {
+    return { valid: false, error: "Could not read selected image file." };
+  }
+
+  const directCheck = validateReturnProofDataUrl(rawDataUrl);
+  if (directCheck.valid) return directCheck;
+
+  // Downscale larger phone/camera photos into a bounded <= 1 MB JPEG data URL
+  const img = await new Promise<HTMLImageElement | null>((resolve) => {
+    const el = new Image();
+    el.onload = () => resolve(el);
+    el.onerror = () => resolve(null);
+    el.src = rawDataUrl;
+  });
+  if (!img) return { valid: false, error: "Uploaded photo could not be processed." };
+
+  const maxSide = 1280;
+  const scale = Math.min(1, maxSide / Math.max(img.width || 1, img.height || 1));
+  const canvas = document.createElement("canvas");
+  canvas.width = Math.max(1, Math.round(img.width * scale));
+  canvas.height = Math.max(1, Math.round(img.height * scale));
+  const ctx = canvas.getContext("2d");
+  if (!ctx) return { valid: false, error: "Browser canvas is unavailable for image resize." };
+  ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+
+  for (const quality of [0.8, 0.6, 0.45]) {
+    const compressed = validateReturnProofDataUrl(canvas.toDataURL("image/jpeg", quality));
+    if (compressed.valid) return compressed;
+  }
+  return { valid: false, error: "Photo exceeds 1 MB even after compression. Choose a smaller image." };
 }
 
 export function safeFacilityImageSrc(value?: string | null): string {

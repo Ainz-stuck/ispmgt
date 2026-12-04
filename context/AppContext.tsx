@@ -103,7 +103,16 @@ interface AppContextType {
     notes?: string;
   }) => Promise<ActionResult>;
   approveEquipmentBorrow: (borrowId: string, notes?: string) => Promise<ActionResult>;
-  returnEquipmentBorrow: (borrowId: string, notes?: string) => Promise<ActionResult>;
+  submitEquipmentReturnProof: (
+    borrowId: string,
+    returnProofImage: string,
+    returnNotes?: string
+  ) => Promise<ActionResult>;
+  returnEquipmentBorrow: (
+    borrowId: string,
+    notes?: string,
+    returnProofImage?: string
+  ) => Promise<ActionResult>;
   rejectEquipmentBorrow: (borrowId: string, notes?: string) => Promise<ActionResult>;
   deleteEquipmentBorrow: (borrowId: string) => Promise<ActionResult>;
 
@@ -724,12 +733,30 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     );
   };
 
-  const returnEquipmentBorrow = (borrowId: string, notes?: string) => {
+  const submitEquipmentReturnProof = (
+    borrowId: string,
+    returnProofImage: string,
+    returnNotes?: string
+  ) => {
+    if (!hasPermission(currentUser.role, "BORROW_CREATE")) {
+      return Promise.resolve({ success: false, error: "Forbidden: Authentication required." });
+    }
+    return runBorrowAction(
+      () => db.submitEquipmentReturnProof(borrowId, returnProofImage, returnNotes),
+      "Failed to submit equipment return proof."
+    );
+  };
+
+  const returnEquipmentBorrow = (
+    borrowId: string,
+    notes?: string,
+    returnProofImage?: string
+  ) => {
     if (!hasPermission(currentUser.role, "BORROW_MANAGE")) {
       return Promise.resolve({ success: false, error: "Forbidden: Administrator privileges required." });
     }
     return runBorrowAction(
-      () => db.returnEquipmentBorrowRecord(borrowId, notes),
+      () => db.returnEquipmentBorrowRecord(borrowId, notes, returnProofImage),
       "Failed to mark equipment as returned."
     );
   };
@@ -1223,6 +1250,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         equipmentBorrowers,
         createEquipmentBorrow,
         approveEquipmentBorrow,
+        submitEquipmentReturnProof,
         returnEquipmentBorrow,
         rejectEquipmentBorrow,
         deleteEquipmentBorrow,

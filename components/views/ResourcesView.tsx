@@ -7,10 +7,14 @@ import {
   getCampusDateYMD,
   hasPermission,
 } from "../../lib/rbac";
-import { sanitizeWholeNumberInput } from "../../lib/utils";
+import {
+  compressImageFileToDataUrl,
+  sanitizeWholeNumberInput,
+} from "../../lib/utils";
 import {
   BorrowerType,
   BorrowStatus,
+  EquipmentBorrowRecord,
   FacilityId,
   ResourceCategory,
   ResourceCondition,
@@ -25,7 +29,39 @@ import {
   CheckCircle,
   PlusCircle,
   Trash,
+  Camera,
+  Image as ImageIcon,
 } from "@phosphor-icons/react";
+
+const BORROW_STATUS_FILTERS: readonly ("ALL" | BorrowStatus)[] = [
+  "ALL",
+  "PENDING",
+  "BORROWED",
+  "RETURN_PENDING",
+  "RETURNED",
+  "REJECTED",
+];
+
+function formatBorrowStatus(status: "ALL" | BorrowStatus): string {
+  if (status === "ALL") return "All";
+  if (status === "RETURN_PENDING") return "Return Pending";
+  return status.charAt(0) + status.slice(1).toLowerCase();
+}
+
+function getBorrowStatusClasses(status: BorrowStatus): string {
+  switch (status) {
+    case "BORROWED":
+      return "bg-amber-50 text-amber-800 border-amber-300 dark:bg-amber-950/40 dark:text-amber-300 dark:border-amber-800";
+    case "RETURN_PENDING":
+      return "bg-violet-50 text-violet-800 border-violet-300 dark:bg-violet-950/40 dark:text-violet-300 dark:border-violet-800";
+    case "RETURNED":
+      return "bg-emerald-50 text-emerald-800 border-emerald-300 dark:bg-emerald-950/40 dark:text-emerald-300 dark:border-emerald-800";
+    case "REJECTED":
+      return "bg-rose-50 text-rose-800 border-rose-300 dark:bg-rose-950/40 dark:text-rose-300 dark:border-rose-800";
+    default:
+      return "bg-blue-50 text-blue-800 border-blue-300 dark:bg-blue-950/40 dark:text-blue-300 dark:border-blue-800";
+  }
+}
 
 export function ResourcesView() {
   const {
@@ -37,6 +73,7 @@ export function ResourcesView() {
     equipmentBorrowers,
     createEquipmentBorrow,
     approveEquipmentBorrow,
+    submitEquipmentReturnProof,
     returnEquipmentBorrow,
     rejectEquipmentBorrow,
     deleteEquipmentBorrow,
@@ -57,10 +94,17 @@ export function ResourcesView() {
   const [saveError, setSaveError] = useState<string | null>(null);
   const [deleteError, setDeleteError] = useState<string | null>(null);
 
-  // Equipment Borrowers State (equipment_store.borrowers)
+  // Equipment Borrowers State (public.equipment_borrowers)
+  const [activeSection, setActiveSection] = useState<"inventory" | "returns">("inventory");
   const [borrowFilter, setBorrowFilter] = useState<"ALL" | BorrowStatus>("ALL");
   const [borrowActionError, setBorrowActionError] = useState<string | null>(null);
   const [borrowBusyId, setBorrowBusyId] = useState<string | null>(null);
+  const [returnTargetId, setReturnTargetId] = useState<string>("");
+  const [returnProofPreview, setReturnProofPreview] = useState<string>("");
+  const [returnNotes, setReturnNotes] = useState<string>("");
+  const [returnProofError, setReturnProofError] = useState<string | null>(null);
+  const [isSubmittingProof, setIsSubmittingProof] = useState(false);
+  const [previewProofRecord, setPreviewProofRecord] = useState<EquipmentBorrowRecord | null>(null);
   const [isBorrowModalOpen, setIsBorrowModalOpen] = useState(false);
   const [borrowerName, setBorrowerName] = useState("");
   const [borrowerType, setBorrowerType] = useState<BorrowerType>("STUDENT");
@@ -254,6 +298,73 @@ export function ResourcesView() {
     (b) => borrowFilter === "ALL" || b.status === borrowFilter
   );
 
+  // Returnable active loans owned by current user (or all active loans for Admin walk-in handling)
+  const returnableLoans = equipmentBorrowers.filter(
+    (b) =>
+      (b.status === "BORROWED" || b.status === "RETURN_PENDING") &&
+      (canManageBorrowers || b.userId === currentUser.id)
+  );
+  const effectiveReturnTargetId =
+    returnableLoans.some((b) => b.id === returnTargetId)
+      ? returnTargetId
+      : returnableLoans[0]?.id || "";
+  const selectedReturnLoan =
+    returnableLoans.find((b) => b.id === effectiveReturnTargetId) || null;
+  const pendingVerificationLoans = equipmentBorrowers.filter(
+    (b) => b.status === "RETURN_PENDING"
+  );
+  const proofArchiveLoans = equipmentBorrowers.filter(
+    (b) => Boolean(b.returnProofImage) && b.status !== "PENDING"
+  );
+  const returnsBadgeCount = canManageBorrowers
+    ? pendingVerificationLoans.length
+    : returnableLoans.filter((b) => b.status === "BORROWED").length;
+
+  const openReturnProofPageForLoan = (borrowId: string) => {
+    setReturnTargetId(borrowId);
+    setReturnProofPreview("");
+    setReturnNotes("");
+    setReturnProofError(null);
+    setActiveSection("returns");
+  };
+
+  const handleReturnPhotoChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setReturnProofError(null);
+    const compressed = await compressImageFileToDataUrl(file);
+    if (!compressed.valid || !compressed.sanitized) {
+      setReturnProofError(compressed.error || "Invalid return photo.");
+      e.target.value = "";
+      return;
+    }
+    setReturnProofPreview(compressed.sanitized);
+  };
+
+  const handleSubmitReturnProof = async (finalizeImmediately = false) => {
+    if (isSubmittingProof || !selectedReturnLoan) return;
+    const proofImage = returnProofPreview || selectedReturnLoan.returnProofImage || "";
+    if (!proofImage) {
+      setReturnProofError("Please upload or capture a clear photo of the returned equipment.");
+      return;
+    }
+
+    setIsSubmittingProof(true);
+    setReturnProofError(null);
+    const res =
+      finalizeImmediately && canManageBorrowers
+        ? await returnEquipmentBorrow(selectedReturnLoan.id, returnNotes, proofImage)
+        : await submitEquipmentReturnProof(selectedReturnLoan.id, proofImage, returnNotes);
+    setIsSubmittingProof(false);
+
+    if (!res.success) {
+      setReturnProofError(res.error || "Failed to submit return photo proof.");
+      return;
+    }
+    setReturnProofPreview("");
+    setReturnNotes("");
+  };
+
   return (
     <div className="space-y-6 pb-16">
       {/* Header */}
@@ -300,6 +411,40 @@ export function ResourcesView() {
         </div>
       </div>
 
+      {/* Sub-page Switcher: Inventory & Loans vs Return Photo Proof */}
+      <div className="flex flex-wrap items-center gap-2 border-b border-zinc-200 dark:border-zinc-800 pb-3 print:hidden">
+        <button
+          type="button"
+          onClick={() => setActiveSection("inventory")}
+          className={`min-h-[40px] px-4 py-2 rounded-xl text-xs font-bold transition-colors ${
+            activeSection === "inventory"
+              ? "bg-[#0F5132] text-white shadow-xs"
+              : "bg-white dark:bg-zinc-900 text-zinc-700 dark:text-zinc-300 border border-zinc-200 dark:border-zinc-800 hover:bg-zinc-50 dark:hover:bg-zinc-800"
+          }`}
+        >
+          Inventory &amp; Borrowers
+        </button>
+        <button
+          type="button"
+          onClick={() => setActiveSection("returns")}
+          className={`min-h-[40px] px-4 py-2 rounded-xl text-xs font-bold inline-flex items-center gap-2 transition-colors ${
+            activeSection === "returns"
+              ? "bg-[#0F5132] text-white shadow-xs"
+              : "bg-white dark:bg-zinc-900 text-zinc-700 dark:text-zinc-300 border border-zinc-200 dark:border-zinc-800 hover:bg-zinc-50 dark:hover:bg-zinc-800"
+          }`}
+        >
+          <Camera size={15} weight="bold" />
+          <span>Return Equipment (Photo Proof)</span>
+          {returnsBadgeCount > 0 && (
+            <span className="px-1.5 py-0.5 rounded-full text-[10px] font-bold bg-amber-400 text-zinc-950">
+              {returnsBadgeCount}
+            </span>
+          )}
+        </button>
+      </div>
+
+      {activeSection === "inventory" ? (
+        <>
       {/* Resource Inventory Cards */}
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4 gap-4 sm:gap-6">
         {resources.map((item) => {
@@ -424,7 +569,7 @@ export function ResourcesView() {
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-1.5">
-            {(["ALL", "PENDING", "BORROWED", "RETURNED", "REJECTED"] as const).map((status) => (
+            {BORROW_STATUS_FILTERS.map((status) => (
               <button
                 key={status}
                 type="button"
@@ -435,7 +580,7 @@ export function ResourcesView() {
                     : "bg-white dark:bg-zinc-900 text-zinc-600 dark:text-zinc-300 border-zinc-200 dark:border-zinc-700 hover:bg-zinc-50 dark:hover:bg-zinc-800"
                 }`}
               >
-                {status === "ALL" ? "All" : status.charAt(0) + status.slice(1).toLowerCase()}
+                {formatBorrowStatus(status)}
               </button>
             ))}
           </div>
@@ -463,7 +608,8 @@ export function ResourcesView() {
                     <th className="py-2.5 px-3">Equipment &amp; Qty</th>
                     <th className="py-2.5 px-3">Dates</th>
                     <th className="py-2.5 px-3">Status</th>
-                    <th className="py-2.5 pl-3 text-right">Actions</th>
+                    <th className="py-2.5 px-3">Return Proof</th>
+                    <th className="py-2.5 pl-3 text-right print:hidden">Actions</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-zinc-100 dark:divide-zinc-800/80">
@@ -502,20 +648,35 @@ export function ResourcesView() {
                         </td>
                         <td className="py-3 px-3">
                           <span
-                            className={`inline-flex px-2 py-0.5 rounded-full text-[10px] font-bold border ${
-                              b.status === "BORROWED"
-                                ? "bg-amber-50 text-amber-800 border-amber-300 dark:bg-amber-950/40 dark:text-amber-300 dark:border-amber-800"
-                                : b.status === "RETURNED"
-                                ? "bg-emerald-50 text-emerald-800 border-emerald-300 dark:bg-emerald-950/40 dark:text-emerald-300 dark:border-emerald-800"
-                                : b.status === "REJECTED"
-                                ? "bg-rose-50 text-rose-800 border-rose-300 dark:bg-rose-950/40 dark:text-rose-300 dark:border-rose-800"
-                                : "bg-blue-50 text-blue-800 border-blue-300 dark:bg-blue-950/40 dark:text-blue-300 dark:border-blue-800"
-                            }`}
+                            className={`inline-flex px-2 py-0.5 rounded-full text-[10px] font-bold border ${getBorrowStatusClasses(
+                              b.status
+                            )}`}
                           >
-                            {b.status}
+                            {formatBorrowStatus(b.status)}
                           </span>
                         </td>
-                        <td className="py-3 pl-3 text-right whitespace-nowrap">
+                        <td className="py-3 px-3">
+                          {b.returnProofImage ? (
+                            <button
+                              type="button"
+                              onClick={() => setPreviewProofRecord(b)}
+                              className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-[#0F5132] dark:text-emerald-400 hover:underline"
+                            >
+                              {/* eslint-disable-next-line @next/next/no-img-element */}
+                              <img
+                                src={b.returnProofImage}
+                                alt={`Return proof for ${b.borrowCode}`}
+                                className="w-8 h-8 rounded object-cover border border-zinc-200 dark:border-zinc-700"
+                              />
+                              <span>View Photo</span>
+                            </button>
+                          ) : (
+                            <span className="text-[11px] text-zinc-400">
+                              {b.status === "BORROWED" ? "Required on return" : "—"}
+                            </span>
+                          )}
+                        </td>
+                        <td className="py-3 pl-3 text-right whitespace-nowrap print:hidden">
                           <div className="inline-flex items-center gap-1.5">
                             {canManageBorrowers && b.status === "PENDING" && (
                               <>
@@ -543,17 +704,30 @@ export function ResourcesView() {
                                 </Button>
                               </>
                             )}
-                            {canManageBorrowers && b.status === "BORROWED" && (
+                            {(b.status === "BORROWED" || b.status === "RETURN_PENDING") &&
+                              (b.userId === currentUser.id || canManageBorrowers) && (
+                                <Button
+                                  size="sm"
+                                  variant="outline"
+                                  disabled={isBusy}
+                                  onClick={() => openReturnProofPageForLoan(b.id)}
+                                  icon={<Camera size={13} />}
+                                  className="text-[11px] h-7 px-2"
+                                >
+                                  {b.returnProofImage ? "Update Proof" : "Return Photo"}
+                                </Button>
+                              )}
+                            {canManageBorrowers && b.status === "RETURN_PENDING" && (
                               <Button
                                 size="sm"
-                                variant="secondary"
+                                variant="primary"
                                 disabled={isBusy}
                                 onClick={() =>
                                   runRowBorrowAction(b.id, () => returnEquipmentBorrow(b.id))
                                 }
                                 className="text-[11px] h-7 px-2"
                               >
-                                Mark Returned
+                                Verify &amp; Return
                               </Button>
                             )}
                             {(canManageBorrowers || isOwnerPending) && (
@@ -580,6 +754,307 @@ export function ResourcesView() {
           )}
         </CardBody>
       </Card>
+        </>
+      ) : (
+        <div className="space-y-6">
+          {/* Sub-page 2A: Submit Return Photo Proof (Borrower & Walk-in Admin) */}
+          <Card>
+            <CardHeader>
+              <div>
+                <h2 className="text-base sm:text-lg font-bold text-zinc-900 dark:text-zinc-100">
+                  Submit Equipment Return Photo Proof
+                </h2>
+                <p className="text-xs text-zinc-500">
+                  Upload or capture a photo showing all borrowed items returned in good condition. Administrators verify this photo before closing the loan.
+                </p>
+              </div>
+            </CardHeader>
+            <CardBody className="space-y-4">
+              {returnableLoans.length === 0 ? (
+                <div className="p-6 rounded-xl bg-zinc-50 dark:bg-zinc-900/50 border border-zinc-200 dark:border-zinc-800 text-center text-xs text-zinc-500">
+                  You have no active borrowed equipment requiring return proof right now.
+                </div>
+              ) : (
+                <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 items-start">
+                  <div className="space-y-4">
+                    <Select
+                      label="Borrowed Equipment Record"
+                      value={effectiveReturnTargetId}
+                      onChange={(e) => {
+                        setReturnTargetId(e.target.value);
+                        setReturnProofPreview("");
+                        setReturnProofError(null);
+                      }}
+                      options={returnableLoans.map((b) => ({
+                        value: b.id,
+                        label: `${b.borrowCode} · ${b.resourceName} (×${b.quantity}) — ${b.borrowerName} [${formatBorrowStatus(b.status)}]`,
+                      }))}
+                    />
+
+                    <div className="space-y-1.5">
+                      <label className="text-xs font-semibold text-zinc-700 dark:text-zinc-300 block">
+                        Return Photo Proof <span className="text-rose-600">*</span>
+                      </label>
+                      <label className="flex flex-col items-center justify-center gap-2 p-5 rounded-xl border-2 border-dashed border-zinc-300 dark:border-zinc-700 hover:border-[#0F5132] bg-zinc-50/70 dark:bg-zinc-900/40 cursor-pointer transition-colors text-center">
+                        <Camera size={24} className="text-[#0F5132] dark:text-emerald-400" />
+                        <span className="text-xs font-semibold text-zinc-800 dark:text-zinc-200">
+                          Choose Photo or Take Picture
+                        </span>
+                        <span className="text-[11px] text-zinc-500">
+                          PNG, JPEG, or WebP (large photos are automatically resized under 1 MB)
+                        </span>
+                        <input
+                          type="file"
+                          accept="image/png,image/jpeg,image/webp"
+                          capture="environment"
+                          onChange={handleReturnPhotoChange}
+                          className="sr-only"
+                        />
+                      </label>
+                    </div>
+
+                    <Input
+                      label="Return Condition / Handover Notes (Optional)"
+                      placeholder="e.g. Returned complete with cables and carrying case"
+                      value={returnNotes}
+                      onChange={(e) => setReturnNotes(e.target.value)}
+                    />
+
+                    {returnProofError && (
+                      <div
+                        role="alert"
+                        className="p-3 rounded-xl bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800 text-xs text-rose-800 dark:text-rose-200 font-medium"
+                      >
+                        {returnProofError}
+                      </div>
+                    )}
+
+                    <div className="flex flex-wrap items-center gap-2.5">
+                      <Button
+                        variant="primary"
+                        size="sm"
+                        loading={isSubmittingProof}
+                        disabled={!selectedReturnLoan}
+                        onClick={() => handleSubmitReturnProof(false)}
+                        icon={<Camera size={15} weight="bold" />}
+                        className="min-h-[42px]"
+                      >
+                        {selectedReturnLoan?.status === "RETURN_PENDING"
+                          ? "Update Return Photo"
+                          : "Submit Return Photo"}
+                      </Button>
+                      {canManageBorrowers && selectedReturnLoan && (
+                        <Button
+                          variant="secondary"
+                          size="sm"
+                          loading={isSubmittingProof}
+                          onClick={() => handleSubmitReturnProof(true)}
+                          icon={<CheckCircle size={15} weight="bold" />}
+                          className="min-h-[42px]"
+                        >
+                          Upload &amp; Confirm Return Now
+                        </Button>
+                      )}
+                    </div>
+                  </div>
+
+                  {/* Live Photo Preview */}
+                  <div className="rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-zinc-900/50 p-4 space-y-3">
+                    <div className="flex items-center justify-between text-xs font-semibold text-zinc-700 dark:text-zinc-300">
+                      <span>Photo Preview</span>
+                      {selectedReturnLoan && (
+                        <span className="font-mono text-[11px] text-zinc-500">
+                          {selectedReturnLoan.borrowCode}
+                        </span>
+                      )}
+                    </div>
+                    {returnProofPreview || selectedReturnLoan?.returnProofImage ? (
+                      // eslint-disable-next-line @next/next/no-img-element
+                      <img
+                        src={returnProofPreview || selectedReturnLoan?.returnProofImage}
+                        alt="Equipment return proof preview"
+                        className="w-full max-h-64 object-contain rounded-xl bg-white dark:bg-zinc-950 border border-zinc-200 dark:border-zinc-800"
+                      />
+                    ) : (
+                      <div className="h-52 rounded-xl border border-dashed border-zinc-300 dark:border-zinc-700 flex flex-col items-center justify-center gap-2 text-xs text-zinc-400">
+                        <ImageIcon size={28} />
+                        <span>No photo selected yet</span>
+                      </div>
+                    )}
+                  </div>
+                </div>
+              )}
+            </CardBody>
+          </Card>
+
+          {/* Sub-page 2B: Return Proof Gallery & Admin Verification Queue */}
+          <Card>
+            <CardHeader>
+              <div>
+                <h2 className="text-base sm:text-lg font-bold text-zinc-900 dark:text-zinc-100">
+                  {canManageBorrowers
+                    ? "Return Proof Submissions (Admin Review)"
+                    : "Your Submitted Return Proofs"}
+                </h2>
+                <p className="text-xs text-zinc-500">
+                  {canManageBorrowers
+                    ? "Inspect borrower-uploaded return photos and confirm return to restore equipment availability."
+                    : "Track verification status of your submitted equipment return photos."}
+                </p>
+              </div>
+            </CardHeader>
+            <CardBody>
+              {proofArchiveLoans.length === 0 ? (
+                <div className="py-8 text-center text-xs text-zinc-500">
+                  No return photo proofs have been submitted yet.
+                </div>
+              ) : (
+                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+                  {proofArchiveLoans.map((item) => {
+                    const isBusy = borrowBusyId === item.id;
+                    return (
+                      <div
+                        key={item.id}
+                        className="rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 overflow-hidden flex flex-col justify-between"
+                      >
+                        <button
+                          type="button"
+                          onClick={() => setPreviewProofRecord(item)}
+                          className="relative h-44 w-full bg-zinc-100 dark:bg-zinc-950 overflow-hidden group text-left"
+                        >
+                          {/* eslint-disable-next-line @next/next/no-img-element */}
+                          <img
+                            src={item.returnProofImage}
+                            alt={`Return proof for ${item.resourceName}`}
+                            className="w-full h-full object-cover"
+                          />
+                          <span className="absolute bottom-2 right-2 px-2 py-0.5 rounded bg-black/70 text-white text-[10px] font-semibold">
+                            Click to Enlarge
+                          </span>
+                        </button>
+
+                        <div className="p-4 space-y-2.5 text-xs flex-1 flex flex-col justify-between">
+                          <div className="space-y-1.5">
+                            <div className="flex items-start justify-between gap-2">
+                              <div>
+                                <div className="font-bold text-zinc-900 dark:text-zinc-100">
+                                  {item.resourceName} × {item.quantity}
+                                </div>
+                                <div className="text-[11px] text-zinc-500">
+                                  {item.borrowerName} · <span className="font-mono">{item.borrowCode}</span>
+                                </div>
+                              </div>
+                              <span
+                                className={`inline-flex px-2 py-0.5 rounded-full text-[10px] font-bold border shrink-0 ${getBorrowStatusClasses(
+                                  item.status
+                                )}`}
+                              >
+                                {formatBorrowStatus(item.status)}
+                              </span>
+                            </div>
+
+                            {item.returnSubmittedAt && (
+                              <div className="text-[11px] text-zinc-500">
+                                Photo submitted: {item.returnSubmittedAt}
+                              </div>
+                            )}
+                            {item.returnNotes && (
+                              <p className="text-[11px] text-zinc-600 dark:text-zinc-400 bg-zinc-50 dark:bg-zinc-800/50 rounded-lg p-2">
+                                {item.returnNotes}
+                              </p>
+                            )}
+                          </div>
+
+                          {canManageBorrowers && item.status === "RETURN_PENDING" && (
+                            <Button
+                              variant="primary"
+                              size="sm"
+                              disabled={isBusy}
+                              onClick={() =>
+                                runRowBorrowAction(item.id, () => returnEquipmentBorrow(item.id))
+                              }
+                              icon={<CheckCircle size={14} weight="bold" />}
+                              className="w-full justify-center mt-2"
+                            >
+                              Verify Photo &amp; Confirm Return
+                            </Button>
+                          )}
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </CardBody>
+          </Card>
+        </div>
+      )}
+
+      {/* Full-Resolution Return Proof Preview Modal */}
+      <Modal
+        isOpen={Boolean(previewProofRecord)}
+        onClose={() => setPreviewProofRecord(null)}
+        title={
+          previewProofRecord
+            ? `Return Proof · ${previewProofRecord.resourceName} (${previewProofRecord.borrowCode})`
+            : "Return Photo Proof"
+        }
+        subtitle={
+          previewProofRecord
+            ? `Borrower: ${previewProofRecord.borrowerName} · Qty: ${previewProofRecord.quantity}`
+            : undefined
+        }
+        maxWidth="lg"
+        footer={
+          <div className="flex flex-wrap justify-end gap-2 w-full">
+            <Button
+              variant="secondary"
+              size="sm"
+              onClick={() => setPreviewProofRecord(null)}
+            >
+              Close
+            </Button>
+            {previewProofRecord &&
+              canManageBorrowers &&
+              previewProofRecord.status === "RETURN_PENDING" && (
+                <Button
+                  variant="primary"
+                  size="sm"
+                  disabled={borrowBusyId === previewProofRecord.id}
+                  onClick={async () => {
+                    const id = previewProofRecord.id;
+                    await runRowBorrowAction(id, () => returnEquipmentBorrow(id));
+                    setPreviewProofRecord(null);
+                  }}
+                  icon={<CheckCircle size={15} weight="bold" />}
+                >
+                  Verify Photo &amp; Confirm Return
+                </Button>
+              )}
+          </div>
+        }
+      >
+        {previewProofRecord?.returnProofImage && (
+          <div className="space-y-3 text-xs">
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img
+              src={previewProofRecord.returnProofImage}
+              alt={`Submitted return proof for ${previewProofRecord.borrowCode}`}
+              className="w-full max-h-[65vh] object-contain rounded-xl bg-zinc-100 dark:bg-zinc-950 border border-zinc-200 dark:border-zinc-800"
+            />
+            {previewProofRecord.returnSubmittedAt && (
+              <div className="text-zinc-500">
+                Submitted: <strong>{previewProofRecord.returnSubmittedAt}</strong>
+              </div>
+            )}
+            {previewProofRecord.returnNotes && (
+              <div className="p-3 rounded-xl bg-zinc-50 dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 text-zinc-700 dark:text-zinc-300">
+                <strong>Borrower Notes:</strong> {previewProofRecord.returnNotes}
+              </div>
+            )}
+          </div>
+        )}
+      </Modal>
 
       {/* Create / Edit Resource Modal */}
       <Modal

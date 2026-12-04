@@ -288,15 +288,28 @@ export function RegisterPage() {
             </Button>
           </form>
 
-          <div className="text-center text-xs text-zinc-500 pt-3 border-t border-zinc-100 dark:border-zinc-800">
-            Already have an institutional account?{" "}
-            <button
-              type="button"
-              onClick={() => setAuthView("login")}
-              className="font-bold text-[#0F5132] dark:text-emerald-400 hover:underline ml-1"
-            >
-              Sign In
-            </button>
+          <div className="text-center text-xs text-zinc-500 pt-3 border-t border-zinc-100 dark:border-zinc-800 space-y-2">
+            <div>
+              Already have an institutional account?{" "}
+              <button
+                type="button"
+                onClick={() => setAuthView("login")}
+                className="font-bold text-[#0F5132] dark:text-emerald-400 hover:underline ml-1"
+              >
+                Sign In
+              </button>
+            </div>
+            <div>
+              By registering, you agree to the{" "}
+              <button
+                type="button"
+                onClick={() => setAuthView("terms")}
+                className="font-semibold text-[#0F5132] dark:text-emerald-400 hover:underline"
+              >
+                UniSpace Terms &amp; Conditions
+              </button>
+              .
+            </div>
           </div>
         </div>
       </div>

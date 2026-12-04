@@ -193,3 +193,53 @@ textarea,
 .animate-sheet-up {
   animation: slideUpSheet 0.28s cubic-bezier(0.32, 0.72, 0, 1) forwards;
 }
+
+/* ========================================================================= */
+/* PRINT & PDF EXPORT STYLES                                                 */
+/* ========================================================================= */
+@page {
+  size: A4;
+  margin: 12mm;
+}
+
+@media print {
+  html,
+  body {
+    background: #ffffff !important;
+    color: #111827 !important;
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
+    height: auto !important;
+  }
+
+  /* Normalize dark surfaces so dark theme never prints dark backgrounds on white paper */
+  .dark body,
+  .dark main,
+  .dark [class*="bg-zinc-9"],
+  .dark [class*="bg-zinc-8"] {
+    background-color: #ffffff !important;
+    color: #111827 !important;
+    border-color: #d4d4d8 !important;
+  }
+
+  .overflow-x-auto,
+  .overflow-y-auto,
+  .overflow-hidden {
+    overflow: visible !important;
+  }
+
+  table {
+    width: 100% !important;
+    border-collapse: collapse !important;
+  }
+
+  thead {
+    display: table-header-group;
+  }
+
+  tr,
+  .print-avoid-break {
+    break-inside: avoid;
+    page-break-inside: avoid;
+  }
+}

@@ -240,6 +240,9 @@ export interface Database {
           returned_at: string | null;
           notes: string | null;
           created_at: string;
+          return_proof_image: string | null;
+          return_submitted_at: string | null;
+          return_notes: string | null;
         };
         Insert: {
           id: string;
@@ -261,6 +264,9 @@ export interface Database {
           returned_at?: string | null;
           notes?: string | null;
           created_at?: string;
+          return_proof_image?: string | null;
+          return_submitted_at?: string | null;
+          return_notes?: string | null;
         };
         Update: {
           status?: string;
@@ -268,6 +274,9 @@ export interface Database {
           borrowed_at?: string | null;
           returned_at?: string | null;
           notes?: string | null;
+          return_proof_image?: string | null;
+          return_submitted_at?: string | null;
+          return_notes?: string | null;
         };
         Relationships: [];
       };
@@ -426,6 +435,9 @@ export interface Database {
           returned_at: string | null;
           notes: string | null;
           created_at: string;
+          return_proof_image: string | null;
+          return_submitted_at: string | null;
+          return_notes: string | null;
         }[];
       };
       create_equipment_borrow_tx: {
@@ -452,10 +464,19 @@ export interface Database {
         };
         Returns: undefined;
       };
+      submit_equipment_return_proof_tx: {
+        Args: {
+          p_borrow_id: string;
+          p_return_proof_image: string;
+          p_return_notes: string | null;
+        };
+        Returns: undefined;
+      };
       return_equipment_borrow_tx: {
         Args: {
           p_borrow_id: string;
           p_notes: string | null;
+          p_return_proof_image?: string | null;
         };
         Returns: undefined;
       };

@@ -9,6 +9,7 @@ import { LandingPage } from "../components/auth/LandingPage";
 import { LoginPage } from "../components/auth/LoginPage";
 import { RegisterPage } from "../components/auth/RegisterPage";
 import { ForgotPasswordPage } from "../components/auth/ForgotPasswordPage";
+import { TermsPage } from "../components/auth/TermsPage";
 import { DashboardView } from "../components/views/DashboardView";
 import { FacilitiesView } from "../components/views/FacilitiesView";
 import { CalendarView } from "../components/views/CalendarView";
@@ -62,6 +63,8 @@ function MainAppShell() {
         return <RegisterPage />;
       case "forgot-password":
         return <ForgotPasswordPage />;
+      case "terms":
+        return <TermsPage />;
       case "landing":
       default:
         return <LandingPage />;
@@ -90,12 +93,12 @@ function MainAppShell() {
       <div
         className={`flex-1 flex flex-col transition-all duration-300 ease-[cubic-bezier(0.32,0.72,0,1)] ${
           isTabletCollapsed ? "md:pl-20 xl:pl-64" : "md:pl-64 xl:pl-64"
-        }`}
+        } print:pl-0`}
       >
         <main
           id="main-content"
           tabIndex={-1}
-          className="flex-1 max-w-7xl 2xl:max-w-[1600px] w-full mx-auto px-3.5 sm:px-6 lg:px-8 2xl:px-12 pt-4 sm:pt-6 lg:pt-8 pb-24 md:pb-8 focus:outline-none"
+          className="flex-1 max-w-7xl 2xl:max-w-[1600px] w-full mx-auto px-3.5 sm:px-6 lg:px-8 2xl:px-12 pt-4 sm:pt-6 lg:pt-8 pb-24 md:pb-8 focus:outline-none print:max-w-none print:p-0 print:m-0"
         >
           {(dataError || authNotice) && (
             <div

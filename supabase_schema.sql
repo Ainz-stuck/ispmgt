@@ -28,6 +28,8 @@ DROP FUNCTION IF EXISTS public.get_equipment_borrowers();
 DROP FUNCTION IF EXISTS public.create_equipment_borrow_tx(TEXT, TEXT, TEXT, TEXT, TEXT, TEXT, TEXT, INT, TEXT, DATE, DATE, TEXT);
 DROP FUNCTION IF EXISTS public.approve_equipment_borrow_tx(TEXT, TEXT);
 DROP FUNCTION IF EXISTS public.return_equipment_borrow_tx(TEXT, TEXT);
+DROP FUNCTION IF EXISTS public.return_equipment_borrow_tx(TEXT, TEXT, TEXT);
+DROP FUNCTION IF EXISTS public.submit_equipment_return_proof_tx(TEXT, TEXT, TEXT);
 DROP FUNCTION IF EXISTS public.reject_equipment_borrow_tx(TEXT, TEXT);
 DROP FUNCTION IF EXISTS public.delete_equipment_borrow_tx(TEXT);
 
@@ -1502,13 +1504,23 @@ CREATE TABLE IF NOT EXISTS public.equipment_borrowers (
   purpose TEXT NOT NULL DEFAULT '',
   borrow_date DATE NOT NULL,
   due_date DATE NOT NULL,
-  status TEXT NOT NULL DEFAULT 'PENDING' CHECK (status IN ('PENDING', 'BORROWED', 'RETURNED', 'REJECTED')),
+  status TEXT NOT NULL DEFAULT 'PENDING' CHECK (status IN ('PENDING', 'BORROWED', 'RETURN_PENDING', 'RETURNED', 'REJECTED')),
   approved_by TEXT,
   borrowed_at TIMESTAMPTZ,
   returned_at TIMESTAMPTZ,
   notes TEXT,
-  created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  return_proof_image TEXT,
+  return_submitted_at TIMESTAMPTZ,
+  return_notes TEXT
 );
+
+ALTER TABLE public.equipment_borrowers ADD COLUMN IF NOT EXISTS return_proof_image TEXT;
+ALTER TABLE public.equipment_borrowers ADD COLUMN IF NOT EXISTS return_submitted_at TIMESTAMPTZ;
+ALTER TABLE public.equipment_borrowers ADD COLUMN IF NOT EXISTS return_notes TEXT;
+ALTER TABLE public.equipment_borrowers DROP CONSTRAINT IF EXISTS equipment_borrowers_status_check;
+ALTER TABLE public.equipment_borrowers ADD CONSTRAINT equipment_borrowers_status_check
+  CHECK (status IN ('PENDING', 'BORROWED', 'RETURN_PENDING', 'RETURNED', 'REJECTED'));
 
 DO $$
 BEGIN
@@ -1578,7 +1590,10 @@ RETURNS TABLE (
   borrowed_at TIMESTAMPTZ,
   returned_at TIMESTAMPTZ,
   notes TEXT,
-  created_at TIMESTAMPTZ
+  created_at TIMESTAMPTZ,
+  return_proof_image TEXT,
+  return_submitted_at TIMESTAMPTZ,
+  return_notes TEXT
 )
 LANGUAGE sql
 STABLE
@@ -1589,7 +1604,8 @@ AS $$
     b.id, b.borrow_code, b.user_id, b.borrower_name, b.borrower_type,
     b.borrower_id_number, b.department, b.resource_id, b.resource_name,
     b.quantity, b.purpose, b.borrow_date, b.due_date, b.status,
-    b.approved_by, b.borrowed_at, b.returned_at, b.notes, b.created_at
+    b.approved_by, b.borrowed_at, b.returned_at, b.notes, b.created_at,
+    b.return_proof_image, b.return_submitted_at, b.return_notes
   FROM public.equipment_borrowers b
   ORDER BY b.created_at DESC
   LIMIT 300;
@@ -1628,7 +1644,10 @@ RETURNS TABLE (
   borrowed_at TIMESTAMPTZ,
   returned_at TIMESTAMPTZ,
   notes TEXT,
-  created_at TIMESTAMPTZ
+  created_at TIMESTAMPTZ,
+  return_proof_image TEXT,
+  return_submitted_at TIMESTAMPTZ,
+  return_notes TEXT
 )
 LANGUAGE plpgsql
 SECURITY INVOKER
@@ -1716,21 +1735,30 @@ BEGIN
   END IF;
 
   RETURN QUERY
-  INSERT INTO public.equipment_borrowers (
-    id, borrow_code, user_id, borrower_name, borrower_type, borrower_id_number,
-    department, resource_id, resource_name, quantity, purpose, borrow_date,
-    due_date, status, approved_by, borrowed_at, notes
-  ) VALUES (
-    p_id, p_borrow_code,
-    CASE WHEN v_is_admin THEN NULL ELSE v_uid END,
-    v_borrower_name, v_borrower_type, v_borrower_id,
-    v_dept, v_res.id, v_res.name, p_quantity,
-    COALESCE(p_purpose, ''), p_borrow_date, p_due_date, v_status,
-    CASE WHEN v_is_admin THEN v_actor.name ELSE NULL END,
-    CASE WHEN v_is_admin THEN now() ELSE NULL END,
-    NULLIF(BTRIM(COALESCE(p_notes, '')), '')
+  WITH ins AS (
+    INSERT INTO public.equipment_borrowers (
+      id, borrow_code, user_id, borrower_name, borrower_type, borrower_id_number,
+      department, resource_id, resource_name, quantity, purpose, borrow_date,
+      due_date, status, approved_by, borrowed_at, notes
+    ) VALUES (
+      p_id, p_borrow_code,
+      CASE WHEN v_is_admin THEN NULL ELSE v_uid END,
+      v_borrower_name, v_borrower_type, v_borrower_id,
+      v_dept, v_res.id, v_res.name, p_quantity,
+      COALESCE(p_purpose, ''), p_borrow_date, p_due_date, v_status,
+      CASE WHEN v_is_admin THEN v_actor.name ELSE NULL END,
+      CASE WHEN v_is_admin THEN now() ELSE NULL END,
+      NULLIF(BTRIM(COALESCE(p_notes, '')), '')
+    )
+    RETURNING *
   )
-  RETURNING *;
+  SELECT
+    ins.id, ins.borrow_code, ins.user_id, ins.borrower_name, ins.borrower_type,
+    ins.borrower_id_number, ins.department, ins.resource_id, ins.resource_name,
+    ins.quantity, ins.purpose, ins.borrow_date, ins.due_date, ins.status,
+    ins.approved_by, ins.borrowed_at, ins.returned_at, ins.notes, ins.created_at,
+    ins.return_proof_image, ins.return_submitted_at, ins.return_notes
+  FROM ins;
 END;
 $$;
 
@@ -1793,9 +1821,56 @@ BEGIN
 END;
 $$;
 
+-- Borrowers submit return photo proof; SECURITY DEFINER keeps RLS table UPDATE admin-only while constraining transitions
+CREATE OR REPLACE FUNCTION public.submit_equipment_return_proof_tx(
+  p_borrow_id TEXT,
+  p_return_proof_image TEXT,
+  p_return_notes TEXT DEFAULT NULL
+)
+RETURNS VOID
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = ''
+AS $$
+DECLARE
+  v_uid UUID := (SELECT auth.uid());
+  v_row public.equipment_borrowers%ROWTYPE;
+  v_img TEXT := BTRIM(COALESCE(p_return_proof_image, ''));
+BEGIN
+  IF v_uid IS NULL OR NOT public.is_active_user() THEN
+    RAISE EXCEPTION 'FORBIDDEN: Active authenticated account required.';
+  END IF;
+
+  SELECT * INTO v_row FROM public.equipment_borrowers WHERE id = p_borrow_id FOR UPDATE;
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'Borrower record not found.';
+  END IF;
+
+  IF NOT (v_row.user_id = v_uid OR public.is_admin()) THEN
+    RAISE EXCEPTION 'FORBIDDEN: Only the borrower or an administrator can submit return proof.';
+  END IF;
+
+  IF v_row.status NOT IN ('BORROWED', 'RETURN_PENDING') THEN
+    RAISE EXCEPTION 'VALIDATION_ERROR: Return proof requires active borrowed status (current status: %).', v_row.status;
+  END IF;
+
+  IF v_img = '' OR char_length(v_img) > 1500000 OR v_img !~* '^data:image/(png|jpeg|jpg|webp);base64,[A-Za-z0-9+/=]+$' THEN
+    RAISE EXCEPTION 'VALIDATION_ERROR: A valid PNG, JPEG, or WebP return photo (<= 1 MB) is required.';
+  END IF;
+
+  UPDATE public.equipment_borrowers
+  SET status = 'RETURN_PENDING',
+      return_proof_image = v_img,
+      return_submitted_at = now(),
+      return_notes = NULLIF(BTRIM(COALESCE(p_return_notes, '')), '')
+  WHERE id = p_borrow_id;
+END;
+$$;
+
 CREATE OR REPLACE FUNCTION public.return_equipment_borrow_tx(
   p_borrow_id TEXT,
-  p_notes TEXT DEFAULT NULL
+  p_notes TEXT DEFAULT NULL,
+  p_return_proof_image TEXT DEFAULT NULL
 )
 RETURNS VOID
 LANGUAGE plpgsql
@@ -1804,6 +1879,8 @@ SET search_path = ''
 AS $$
 DECLARE
   v_row public.equipment_borrowers%ROWTYPE;
+  v_input_img TEXT := NULLIF(BTRIM(COALESCE(p_return_proof_image, '')), '');
+  v_proof TEXT;
 BEGIN
   IF NOT public.is_admin() THEN
     RAISE EXCEPTION 'FORBIDDEN: Only active Facility Administrators can mark equipment returned.';
@@ -1813,8 +1890,19 @@ BEGIN
   IF NOT FOUND THEN
     RAISE EXCEPTION 'Borrower record not found.';
   END IF;
-  IF v_row.status <> 'BORROWED' THEN
+  IF v_row.status NOT IN ('BORROWED', 'RETURN_PENDING') THEN
     RAISE EXCEPTION 'Only currently borrowed items can be marked returned (current status: %).', v_row.status;
+  END IF;
+
+  IF v_input_img IS NOT NULL THEN
+    IF char_length(v_input_img) > 1500000 OR v_input_img !~* '^data:image/(png|jpeg|jpg|webp);base64,[A-Za-z0-9+/=]+$' THEN
+      RAISE EXCEPTION 'VALIDATION_ERROR: Invalid return photo format or size exceeds 1 MB.';
+    END IF;
+  END IF;
+
+  v_proof := COALESCE(v_input_img, v_row.return_proof_image);
+  IF v_proof IS NULL OR BTRIM(v_proof) = '' THEN
+    RAISE EXCEPTION 'VALIDATION_ERROR: Photo proof of return is required before completing return.';
   END IF;
 
   IF v_row.resource_id IS NOT NULL THEN
@@ -1826,6 +1914,8 @@ BEGIN
   UPDATE public.equipment_borrowers
   SET status = 'RETURNED',
       returned_at = now(),
+      return_proof_image = v_proof,
+      return_submitted_at = COALESCE(v_row.return_submitted_at, now()),
       notes = COALESCE(NULLIF(BTRIM(COALESCE(p_notes, '')), ''), notes)
   WHERE id = p_borrow_id;
 END;
@@ -1883,7 +1973,7 @@ BEGIN
     RAISE EXCEPTION 'Unable to delete borrower record (missing permissions or already removed).';
   END IF;
 
-  IF v_row.status = 'BORROWED' AND public.is_admin() AND v_row.resource_id IS NOT NULL THEN
+  IF v_row.status IN ('BORROWED', 'RETURN_PENDING') AND public.is_admin() AND v_row.resource_id IS NOT NULL THEN
     UPDATE public.resources
     SET available_quantity = LEAST(total_quantity, available_quantity + v_row.quantity)
     WHERE id = v_row.resource_id;

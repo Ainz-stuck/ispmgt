@@ -1,14 +1,16 @@
 "use client";
 
-import React from "react";
+import React, { useState } from "react";
 import { useApp } from "../../context/AppContext";
+import { TermsModal } from "../legal/TermsContent";
 import { Buildings, EnvelopeSimple, Phone, ShieldCheck, MapPin } from "@phosphor-icons/react";
 
 export function Footer() {
   const { facilities } = useApp();
+  const [isTermsOpen, setIsTermsOpen] = useState(false);
 
   return (
-    <footer className="mt-auto bg-zinc-900 text-zinc-300 border-t border-zinc-800 text-xs">
+    <footer className="mt-auto bg-zinc-900 text-zinc-300 border-t border-zinc-800 text-xs print:hidden">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-10">
         <div className="grid grid-cols-1 md:grid-cols-4 gap-8">
           {/* Col 1: System Info */}
@@ -90,7 +92,13 @@ export function Footer() {
             © 2026 Carlos Hilado Memorial State University - Talisay Campus. All rights reserved.
           </div>
           <div className="flex items-center gap-4">
-            <span>Terms of Facility Use</span>
+            <button
+              type="button"
+              onClick={() => setIsTermsOpen(true)}
+              className="text-zinc-300 hover:text-emerald-400 underline underline-offset-2 transition-colors"
+            >
+              Terms &amp; Conditions
+            </button>
             <span>·</span>
             <span>Safety Guidelines</span>
             <span>·</span>
@@ -98,6 +106,8 @@ export function Footer() {
           </div>
         </div>
       </div>
+
+      <TermsModal isOpen={isTermsOpen} onClose={() => setIsTermsOpen(false)} />
     </footer>
   );
 }

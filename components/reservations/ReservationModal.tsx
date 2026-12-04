@@ -12,6 +12,7 @@ import {
   validateReservationLeadTime,
 } from "../../lib/rbac";
 import { Modal } from "../ui/Modal";
+import { TermsModal } from "../legal/TermsContent";
 import { Button } from "../ui/Button";
 import { Input, Textarea } from "../ui/Input";
 import { StatusBadge } from "../ui/Badge";
@@ -57,6 +58,7 @@ export function ReservationModal() {
   const [editingQtyInput, setEditingQtyInput] = useState<{ [id: string]: string }>({});
 
   const [policyAccepted, setPolicyAccepted] = useState(false);
+  const [isTermsOpen, setIsTermsOpen] = useState(false);
   const [conflictReservation, setConflictReservation] = useState<FacilityScheduleEntry | null>(null);
   const [submittedCode, setSubmittedCode] = useState<string | null>(null);
   const [formError, setFormError] = useState<string | null>(null);
@@ -342,6 +344,7 @@ export function ReservationModal() {
   };
 
   return (
+    <>
     <Modal
       isOpen={isBookingModalOpen}
       onClose={closeBookingModal}
@@ -918,7 +921,17 @@ export function ReservationModal() {
               <span className="text-zinc-600 dark:text-zinc-400 leading-relaxed text-[11px] sm:text-xs">
                 I hereby verify that this reservation adheres to university academic regulations and venue
                 safety policies. I agree to maintain decorum and return all requested assets in clean,
-                working condition upon event conclusion.
+                working condition upon event conclusion.{" "}
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.preventDefault();
+                    setIsTermsOpen(true);
+                  }}
+                  className="font-semibold text-[#0F5132] dark:text-emerald-400 underline hover:no-underline"
+                >
+                  Read Terms &amp; Conditions
+                </button>
               </span>
             </label>
           </div>
@@ -958,5 +971,8 @@ export function ReservationModal() {
         </div>
       )}
     </Modal>
+
+    <TermsModal isOpen={isTermsOpen} onClose={() => setIsTermsOpen(false)} />
+    </>
   );
 }

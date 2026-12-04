@@ -19,7 +19,13 @@ export interface RegisterPayload {
   role: "STUDENT" | "FACULTY";
 }
 
-const VALID_UNAUTH_VIEWS = new Set<AuthView>(["landing", "login", "register", "forgot-password"]);
+const VALID_UNAUTH_VIEWS = new Set<AuthView>([
+  "landing",
+  "login",
+  "register",
+  "forgot-password",
+  "terms",
+]);
 
 interface AuthContextType {
   session: Session | null;

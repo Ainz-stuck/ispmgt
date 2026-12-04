@@ -26,6 +26,7 @@ import {
   slotOverlapsHour,
   throwMappedRpcError,
   validateFacilityImageUrl,
+  validateReturnProofDataUrl,
 } from "../lib/utils.ts";
 
 test("escapeCsvCell neutralizes spreadsheet formula injection triggers", () => {
@@ -301,4 +302,17 @@ test("buildDepartmentOptions groups CHMSU programs cleanly and preserves legacy 
   assert.equal(hasPermission("STUDENT", "BORROW_MANAGE"), false);
   assert.equal(hasPermission("FACULTY", "BORROW_CREATE"), true);
   assert.equal(hasPermission("ADMINISTRATOR", "BORROW_MANAGE"), true);
+});
+
+test("validateReturnProofDataUrl enforces bounded raster data URLs only", () => {
+  const validPng =
+    "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==";
+  assert.equal(validateReturnProofDataUrl(validPng).valid, true);
+  assert.equal(validateReturnProofDataUrl("/images/campus_hero.jpg").valid, false);
+  assert.equal(validateReturnProofDataUrl("https://example.com/photo.jpg").valid, false);
+  assert.equal(
+    validateReturnProofDataUrl("data:image/svg+xml;base64,PHN2Zz48L3N2Zz4=").valid,
+    false
+  );
+  assert.equal(validateReturnProofDataUrl("").valid, false);
 });

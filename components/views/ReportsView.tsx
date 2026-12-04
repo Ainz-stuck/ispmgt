@@ -88,9 +88,33 @@ export function ReportsView() {
   })();
 
   return (
-    <div className="space-y-8 pb-16">
+    <div className="space-y-8 pb-16 print:space-y-5 print:pb-0">
+      {/* Dedicated Print Document Header */}
+      <div className="hidden print:flex items-end justify-between border-b-2 border-zinc-900 pb-3 mb-2">
+        <div>
+          <div className="text-[10px] font-mono uppercase tracking-wider text-zinc-600">
+            Carlos Hilado Memorial State University · Talisay Campus
+          </div>
+          <h1 className="text-xl font-bold text-zinc-900">
+            UniSpace Facility Usage Analytics Report
+          </h1>
+          <p className="text-xs text-zinc-600 mt-0.5">
+            Period:{" "}
+            {reportPeriod === "LAST_30"
+              ? "Last 30 Days"
+              : reportPeriod === "ANNUAL"
+              ? `Full Academic Year ${currentYearPrefix}`
+              : "All Recorded Dates"}
+          </p>
+        </div>
+        <div className="text-right text-[11px] font-mono text-zinc-600">
+          <div>Total Bookings: {totalBookings}</div>
+          <div>Approval Rate: {approvalRate}%</div>
+        </div>
+      </div>
+
       {/* Title & Toolbar */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 print:hidden">
         <div>
           <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-zinc-900 dark:text-zinc-50 font-sans">
             Facility Usage Analytics & Reports
@@ -193,7 +217,7 @@ export function ReportsView() {
             </CardHeader>
             <CardBody className="p-0">
               {/* Mobile Card List (< 768px) */}
-              <div className="block md:hidden p-4 space-y-3">
+              <div className="block md:hidden print:hidden p-4 space-y-3">
                 {facilityStats.map((f, idx) => (
                   <div
                     key={f.id}
@@ -247,7 +271,7 @@ export function ReportsView() {
               </div>
 
               {/* Desktop/Tablet Table (>= 768px) */}
-              <div className="hidden md:block overflow-x-auto">
+              <div className="hidden md:block print:block overflow-x-auto print:overflow-visible">
                 <table className="w-full text-xs text-left">
                   <thead className="bg-zinc-50 dark:bg-zinc-800/60 text-zinc-500 font-semibold border-b border-zinc-200 dark:border-zinc-800">
                     <tr>

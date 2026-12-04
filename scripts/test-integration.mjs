@@ -468,6 +468,31 @@ async function testIntegration() {
         .single();
       assert.equal(afterBorrowRes?.available_quantity, borrowItem.available_quantity - 1);
 
+      const sampleReturnPhoto =
+        "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==";
+      const { error: ebMissingProofErr } = await adminClient.rpc("return_equipment_borrow_tx", {
+        p_borrow_id: borrowId,
+        p_notes: "Should fail without photo proof",
+      });
+      if (!ebMissingProofErr) {
+        throw new Error("return_equipment_borrow_tx should reject return when photo proof is missing.");
+      }
+
+      const { error: ebProofErr } = await studentClient.rpc("submit_equipment_return_proof_tx", {
+        p_borrow_id: borrowId,
+        p_return_proof_image: sampleReturnPhoto,
+        p_return_notes: "Returned clean in integration test",
+      });
+      if (ebProofErr) throw new Error(`submit_equipment_return_proof_tx failed: ${ebProofErr.message}`);
+
+      const { data: pendingProofRow } = await adminClient
+        .from("equipment_borrowers")
+        .select("status, return_proof_image")
+        .eq("id", borrowId)
+        .single();
+      assert.equal(pendingProofRow?.status, "RETURN_PENDING");
+      assert.equal(pendingProofRow?.return_proof_image, sampleReturnPhoto);
+
       const { error: ebReturnErr } = await adminClient.rpc("return_equipment_borrow_tx", {
         p_borrow_id: borrowId,
         p_notes: "Returned in integration test",

@@ -192,114 +192,114 @@ export function LandingPage() {
       </section>
 
       {/* ASYMMETRICAL BENTO: FEATURE HIGHLIGHTS */}
-      <section id="features" className="py-24 sm:py-32 max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 w-full space-y-16">
-        <div className="max-w-2xl space-y-3">
+      <section id="features" className="py-14 sm:py-20 max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 w-full space-y-10">
+        <div className="max-w-2xl space-y-2.5">
           <div className="inline-flex items-center gap-2 rounded-full px-3 py-1 text-[10px] uppercase tracking-[0.2em] font-semibold bg-emerald-50 text-[#0F5132] dark:bg-emerald-950 dark:text-emerald-300 ring-1 ring-emerald-500/20">
             <Sparkle size={12} weight="fill" />
             <span>Architecture & Capabilities</span>
           </div>
-          <h2 className="text-3xl sm:text-4xl font-bold tracking-tight text-zinc-900 dark:text-zinc-100">
+          <h2 className="text-2xl sm:text-3xl font-bold tracking-tight text-zinc-900 dark:text-zinc-100">
             Engineered for High-Consequence Academic Logistics
           </h2>
-          <p className="text-sm text-zinc-500 leading-relaxed">
+          <p className="text-xs sm:text-sm text-zinc-500 leading-relaxed">
             Eliminating conflicting reservations, paper-based forms, and inventory losses through an institutional-grade scheduling core.
           </p>
         </div>
 
-        {/* Asymmetrical Bento Grid */}
-        <div className="grid grid-cols-1 md:grid-cols-3 lg:grid-cols-12 gap-6">
+        {/* Compact Static Bento Grid (No Hover Effects) */}
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-12 gap-4">
           
-          {/* Card 1: Facility Reservation (Hero Bento Spanning 7 Cols) */}
-          <div className="lg:col-span-7 group/bento p-1.5 rounded-[2rem] bg-zinc-200/60 dark:bg-zinc-800/40 ring-1 ring-black/[0.05] dark:ring-white/[0.08] hover:shadow-2xl transition-all duration-500 ease-[cubic-bezier(0.32,0.72,0,1)] hover:-translate-y-1">
-            <div className="h-full rounded-[calc(2rem-0.375rem)] bg-white dark:bg-zinc-900 p-8 sm:p-10 border border-black/[0.03] dark:border-white/[0.05] shadow-[inset_0_1px_1px_rgba(255,255,255,0.9)] dark:shadow-[inset_0_1px_1px_rgba(255,255,255,0.06)] flex flex-col justify-between gap-6">
-              <div className="space-y-4">
-                <div className="w-12 h-12 rounded-2xl bg-emerald-50 dark:bg-emerald-950 text-[#0F5132] dark:text-emerald-300 flex items-center justify-center ring-1 ring-emerald-500/20">
-                  <Buildings size={26} weight="bold" />
+          {/* Card 1: Facility Reservation */}
+          <div className="lg:col-span-7 p-1 rounded-2xl bg-zinc-200/60 dark:bg-zinc-800/40 ring-1 ring-black/[0.05] dark:ring-white/[0.08]">
+            <div className="h-full rounded-[calc(1rem-0.25rem)] bg-white dark:bg-zinc-900 p-5 sm:p-6 border border-black/[0.03] dark:border-white/[0.05] shadow-[inset_0_1px_1px_rgba(255,255,255,0.9)] dark:shadow-[inset_0_1px_1px_rgba(255,255,255,0.06)] flex flex-col justify-between gap-4">
+              <div className="space-y-2.5">
+                <div className="w-10 h-10 rounded-xl bg-emerald-50 dark:bg-emerald-950 text-[#0F5132] dark:text-emerald-300 flex items-center justify-center ring-1 ring-emerald-500/20">
+                  <Buildings size={20} weight="bold" />
                 </div>
-                <h3 className="text-2xl font-bold text-zinc-900 dark:text-zinc-100 tracking-tight">
+                <h3 className="text-lg font-bold text-zinc-900 dark:text-zinc-100 tracking-tight">
                   Facility Reservation
                 </h3>
-                <p className="text-sm text-zinc-600 dark:text-zinc-400 leading-relaxed max-w-lg">
+                <p className="text-xs sm:text-sm text-zinc-600 dark:text-zinc-400 leading-relaxed max-w-lg">
                   Browse 6 dedicated campus venues with detailed floor capacities, acoustic specifications,
                   custodian contacts, and real-time operational availability. Students and faculty & staff can reserve spaces with immediate validation.
                 </p>
               </div>
 
-              <div className="pt-6 border-t border-zinc-100 dark:border-zinc-800 flex flex-wrap items-center gap-3 text-xs text-zinc-500">
-                <span className="px-3 py-1 rounded-full bg-zinc-100 dark:bg-zinc-800 font-mono text-[11px]">
+              <div className="pt-3.5 border-t border-zinc-100 dark:border-zinc-800 flex flex-wrap items-center gap-2 text-[11px] text-zinc-500">
+                <span className="px-2.5 py-0.5 rounded-full bg-zinc-100 dark:bg-zinc-800 font-mono">
                   Capacities: 80 - 500 Pax
                 </span>
-                <span className="px-3 py-1 rounded-full bg-zinc-100 dark:bg-zinc-800 font-mono text-[11px]">
+                <span className="px-2.5 py-0.5 rounded-full bg-zinc-100 dark:bg-zinc-800 font-mono">
                   Instant Guideline Access
                 </span>
               </div>
             </div>
           </div>
 
-          {/* Card 2: Schedule Management (Spanning 5 Cols) */}
-          <div className="lg:col-span-5 group/bento p-1.5 rounded-[2rem] bg-zinc-200/60 dark:bg-zinc-800/40 ring-1 ring-black/[0.05] dark:ring-white/[0.08] hover:shadow-2xl transition-all duration-500 ease-[cubic-bezier(0.32,0.72,0,1)] hover:-translate-y-1">
-            <div className="h-full rounded-[calc(2rem-0.375rem)] bg-white dark:bg-zinc-900 p-8 sm:p-10 border border-black/[0.03] dark:border-white/[0.05] shadow-[inset_0_1px_1px_rgba(255,255,255,0.9)] dark:shadow-[inset_0_1px_1px_rgba(255,255,255,0.06)] flex flex-col justify-between gap-6">
-              <div className="space-y-4">
-                <div className="w-12 h-12 rounded-2xl bg-blue-50 dark:bg-blue-950 text-blue-700 dark:text-blue-300 flex items-center justify-center ring-1 ring-blue-500/20">
-                  <Calendar size={26} weight="bold" />
+          {/* Card 2: Schedule Management */}
+          <div className="lg:col-span-5 p-1 rounded-2xl bg-zinc-200/60 dark:bg-zinc-800/40 ring-1 ring-black/[0.05] dark:ring-white/[0.08]">
+            <div className="h-full rounded-[calc(1rem-0.25rem)] bg-white dark:bg-zinc-900 p-5 sm:p-6 border border-black/[0.03] dark:border-white/[0.05] shadow-[inset_0_1px_1px_rgba(255,255,255,0.9)] dark:shadow-[inset_0_1px_1px_rgba(255,255,255,0.06)] flex flex-col justify-between gap-4">
+              <div className="space-y-2.5">
+                <div className="w-10 h-10 rounded-xl bg-blue-50 dark:bg-blue-950 text-blue-700 dark:text-blue-300 flex items-center justify-center ring-1 ring-blue-500/20">
+                  <Calendar size={20} weight="bold" />
                 </div>
-                <h3 className="text-2xl font-bold text-zinc-900 dark:text-zinc-100 tracking-tight">
+                <h3 className="text-lg font-bold text-zinc-900 dark:text-zinc-100 tracking-tight">
                   Schedule Management
                 </h3>
-                <p className="text-sm text-zinc-600 dark:text-zinc-400 leading-relaxed">
+                <p className="text-xs sm:text-sm text-zinc-600 dark:text-zinc-400 leading-relaxed">
                   Interactive monthly, weekly, and daily calendars with built-in mathematical double-booking
                   prevention and conflict alerts. Never double-book another collegiate hall.
                 </p>
               </div>
 
-              <div className="pt-6 border-t border-zinc-100 dark:border-zinc-800 flex items-center gap-2 text-xs text-blue-700 dark:text-blue-400 font-semibold">
-                <CheckCircle size={16} weight="fill" />
+              <div className="pt-3.5 border-t border-zinc-100 dark:border-zinc-800 flex items-center gap-2 text-xs text-blue-700 dark:text-blue-400 font-semibold">
+                <CheckCircle size={15} weight="fill" />
                 <span>Interval Collision Algorithm Active</span>
               </div>
             </div>
           </div>
 
-          {/* Card 3: Resource Tracking (Spanning 6 Cols) */}
-          <div className="lg:col-span-6 group/bento p-1.5 rounded-[2rem] bg-zinc-200/60 dark:bg-zinc-800/40 ring-1 ring-black/[0.05] dark:ring-white/[0.08] hover:shadow-2xl transition-all duration-500 ease-[cubic-bezier(0.32,0.72,0,1)] hover:-translate-y-1">
-            <div className="h-full rounded-[calc(2rem-0.375rem)] bg-white dark:bg-zinc-900 p-8 sm:p-10 border border-black/[0.03] dark:border-white/[0.05] shadow-[inset_0_1px_1px_rgba(255,255,255,0.9)] dark:shadow-[inset_0_1px_1px_rgba(255,255,255,0.06)] flex flex-col justify-between gap-6">
-              <div className="space-y-4">
-                <div className="w-12 h-12 rounded-2xl bg-purple-50 dark:bg-purple-950 text-purple-700 dark:text-purple-300 flex items-center justify-center ring-1 ring-purple-500/20">
-                  <Package size={26} weight="bold" />
+          {/* Card 3: Resource Tracking */}
+          <div className="lg:col-span-6 p-1 rounded-2xl bg-zinc-200/60 dark:bg-zinc-800/40 ring-1 ring-black/[0.05] dark:ring-white/[0.08]">
+            <div className="h-full rounded-[calc(1rem-0.25rem)] bg-white dark:bg-zinc-900 p-5 sm:p-6 border border-black/[0.03] dark:border-white/[0.05] shadow-[inset_0_1px_1px_rgba(255,255,255,0.9)] dark:shadow-[inset_0_1px_1px_rgba(255,255,255,0.06)] flex flex-col justify-between gap-4">
+              <div className="space-y-2.5">
+                <div className="w-10 h-10 rounded-xl bg-purple-50 dark:bg-purple-950 text-purple-700 dark:text-purple-300 flex items-center justify-center ring-1 ring-purple-500/20">
+                  <Package size={20} weight="bold" />
                 </div>
-                <h3 className="text-2xl font-bold text-zinc-900 dark:text-zinc-100 tracking-tight">
+                <h3 className="text-lg font-bold text-zinc-900 dark:text-zinc-100 tracking-tight">
                   Resource Tracking
                 </h3>
-                <p className="text-sm text-zinc-600 dark:text-zinc-400 leading-relaxed">
+                <p className="text-xs sm:text-sm text-zinc-600 dark:text-zinc-400 leading-relaxed">
                   Reserve laser projectors, pro audio, microphones, chairs, and tables from central campus
                   inventory with wear-and-tear monitoring and custodial checklists.
                 </p>
               </div>
 
-              <div className="pt-6 border-t border-zinc-100 dark:border-zinc-800 flex items-center gap-2 text-xs text-purple-700 dark:text-purple-400 font-semibold">
-                <CheckCircle size={16} weight="fill" />
+              <div className="pt-3.5 border-t border-zinc-100 dark:border-zinc-800 flex items-center gap-2 text-xs text-purple-700 dark:text-purple-400 font-semibold">
+                <CheckCircle size={15} weight="fill" />
                 <span>Audited Central Campus Warehouse</span>
               </div>
             </div>
           </div>
 
-          {/* Card 4: Notifications & Governance (Spanning 6 Cols) */}
-          <div className="lg:col-span-6 group/bento p-1.5 rounded-[2rem] bg-zinc-200/60 dark:bg-zinc-800/40 ring-1 ring-black/[0.05] dark:ring-white/[0.08] hover:shadow-2xl transition-all duration-500 ease-[cubic-bezier(0.32,0.72,0,1)] hover:-translate-y-1">
-            <div className="h-full rounded-[calc(2rem-0.375rem)] bg-white dark:bg-zinc-900 p-8 sm:p-10 border border-black/[0.03] dark:border-white/[0.05] shadow-[inset_0_1px_1px_rgba(255,255,255,0.9)] dark:shadow-[inset_0_1px_1px_rgba(255,255,255,0.06)] flex flex-col justify-between gap-6">
-              <div className="space-y-4">
-                <div className="w-12 h-12 rounded-2xl bg-amber-50 dark:bg-amber-950 text-amber-700 dark:text-amber-300 flex items-center justify-center ring-1 ring-amber-500/20">
-                  <Bell size={26} weight="bold" />
+          {/* Card 4: Notifications & Governance */}
+          <div className="lg:col-span-6 p-1 rounded-2xl bg-zinc-200/60 dark:bg-zinc-800/40 ring-1 ring-black/[0.05] dark:ring-white/[0.08]">
+            <div className="h-full rounded-[calc(1rem-0.25rem)] bg-white dark:bg-zinc-900 p-5 sm:p-6 border border-black/[0.03] dark:border-white/[0.05] shadow-[inset_0_1px_1px_rgba(255,255,255,0.9)] dark:shadow-[inset_0_1px_1px_rgba(255,255,255,0.06)] flex flex-col justify-between gap-4">
+              <div className="space-y-2.5">
+                <div className="w-10 h-10 rounded-xl bg-amber-50 dark:bg-amber-950 text-amber-700 dark:text-amber-300 flex items-center justify-center ring-1 ring-amber-500/20">
+                  <Bell size={20} weight="bold" />
                 </div>
-                <h3 className="text-2xl font-bold text-zinc-900 dark:text-zinc-100 tracking-tight">
+                <h3 className="text-lg font-bold text-zinc-900 dark:text-zinc-100 tracking-tight">
                   Notifications & Governance
                 </h3>
-                <p className="text-sm text-zinc-600 dark:text-zinc-400 leading-relaxed">
+                <p className="text-xs sm:text-sm text-zinc-600 dark:text-zinc-400 leading-relaxed">
                   Instant alerts for submission receipts, administrative approvals, rejection remarks,
                   and emergency maintenance notices sent directly to students and faculty & staff.
                 </p>
               </div>
 
-              <div className="pt-6 border-t border-zinc-100 dark:border-zinc-800 flex items-center gap-2 text-xs text-amber-700 dark:text-amber-400 font-semibold">
-                <CheckCircle size={16} weight="fill" />
+              <div className="pt-3.5 border-t border-zinc-100 dark:border-zinc-800 flex items-center gap-2 text-xs text-amber-700 dark:text-amber-400 font-semibold">
+                <CheckCircle size={15} weight="fill" />
                 <span>Live Audit Trails & Timestamping</span>
               </div>
             </div>
@@ -402,6 +402,13 @@ export function LandingPage() {
               className="hover:text-emerald-400 transition-colors"
             >
               Password Recovery
+            </button>
+            <span className="opacity-30">·</span>
+            <button
+              onClick={() => setAuthView("terms")}
+              className="hover:text-emerald-400 transition-colors"
+            >
+              Terms &amp; Conditions
             </button>
           </div>
         </div>
