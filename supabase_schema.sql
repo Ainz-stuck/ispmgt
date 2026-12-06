@@ -113,21 +113,16 @@ DROP POLICY IF EXISTS "Users view own profile or admins view all" ON public.prof
 CREATE POLICY "Users view own profile or admins view all"
   ON public.profiles FOR SELECT
   TO authenticated
-  USING ((SELECT auth.uid()) = id OR public.is_admin());
+  USING ((SELECT auth.uid()) = id OR (SELECT public.is_admin()));
 
 DROP POLICY IF EXISTS "Users can update own profile" ON public.profiles;
-CREATE POLICY "Users can update own profile"
-  ON public.profiles FOR UPDATE
-  TO authenticated
-  USING ((SELECT auth.uid()) = id AND public.is_active_user())
-  WITH CHECK ((SELECT auth.uid()) = id AND public.is_active_user());
-
 DROP POLICY IF EXISTS "Admins can update any profile" ON public.profiles;
-CREATE POLICY "Admins can update any profile"
+DROP POLICY IF EXISTS "Users or admins can update profiles" ON public.profiles;
+CREATE POLICY "Users or admins can update profiles"
   ON public.profiles FOR UPDATE
   TO authenticated
-  USING (public.is_admin())
-  WITH CHECK (public.is_admin());
+  USING (((SELECT auth.uid()) = id AND (SELECT public.is_active_user())) OR (SELECT public.is_admin()))
+  WITH CHECK (((SELECT auth.uid()) = id AND (SELECT public.is_active_user())) OR (SELECT public.is_admin()));
 
 DROP POLICY IF EXISTS "Users can insert own profile" ON public.profiles;
 CREATE POLICY "Users can insert own profile"
@@ -213,11 +208,22 @@ CREATE POLICY "Facilities are viewable by everyone"
   TO anon, authenticated USING (true);
 
 DROP POLICY IF EXISTS "Admins can manage facilities" ON public.facilities;
-CREATE POLICY "Admins can manage facilities"
-  ON public.facilities FOR ALL
+DROP POLICY IF EXISTS "Admins can insert facilities" ON public.facilities;
+DROP POLICY IF EXISTS "Admins can update facilities" ON public.facilities;
+DROP POLICY IF EXISTS "Admins can delete facilities" ON public.facilities;
+CREATE POLICY "Admins can insert facilities"
+  ON public.facilities FOR INSERT
   TO authenticated
-  USING (public.is_admin())
-  WITH CHECK (public.is_admin());
+  WITH CHECK ((SELECT public.is_admin()));
+CREATE POLICY "Admins can update facilities"
+  ON public.facilities FOR UPDATE
+  TO authenticated
+  USING ((SELECT public.is_admin()))
+  WITH CHECK ((SELECT public.is_admin()));
+CREATE POLICY "Admins can delete facilities"
+  ON public.facilities FOR DELETE
+  TO authenticated
+  USING ((SELECT public.is_admin()));
 
 -- 3. Resources table
 CREATE TABLE IF NOT EXISTS public.resources (
@@ -245,11 +251,22 @@ CREATE POLICY "Resources are viewable by authenticated users"
   TO authenticated USING (true);
 
 DROP POLICY IF EXISTS "Admins can manage resources" ON public.resources;
-CREATE POLICY "Admins can manage resources"
-  ON public.resources FOR ALL
+DROP POLICY IF EXISTS "Admins can insert resources" ON public.resources;
+DROP POLICY IF EXISTS "Admins can update resources" ON public.resources;
+DROP POLICY IF EXISTS "Admins can delete resources" ON public.resources;
+CREATE POLICY "Admins can insert resources"
+  ON public.resources FOR INSERT
   TO authenticated
-  USING (public.is_admin())
-  WITH CHECK (public.is_admin());
+  WITH CHECK ((SELECT public.is_admin()));
+CREATE POLICY "Admins can update resources"
+  ON public.resources FOR UPDATE
+  TO authenticated
+  USING ((SELECT public.is_admin()))
+  WITH CHECK ((SELECT public.is_admin()));
+CREATE POLICY "Admins can delete resources"
+  ON public.resources FOR DELETE
+  TO authenticated
+  USING ((SELECT public.is_admin()));
 
 -- 4. Reservations table
 CREATE TABLE IF NOT EXISTS public.reservations (
@@ -282,48 +299,44 @@ CREATE UNIQUE INDEX IF NOT EXISTS idx_reservations_code_unique
 ALTER TABLE public.reservations ENABLE ROW LEVEL SECURITY;
 
 DROP POLICY IF EXISTS "Users can view own reservations" ON public.reservations;
-CREATE POLICY "Users can view own reservations"
-  ON public.reservations FOR SELECT
-  TO authenticated
-  USING ((SELECT auth.uid()) = user_id);
-
 DROP POLICY IF EXISTS "Admins can view all reservations" ON public.reservations;
-CREATE POLICY "Admins can view all reservations"
+DROP POLICY IF EXISTS "Users or admins view reservations" ON public.reservations;
+CREATE POLICY "Users or admins view reservations"
   ON public.reservations FOR SELECT
   TO authenticated
-  USING (public.is_admin());
+  USING ((SELECT auth.uid()) = user_id OR (SELECT public.is_admin()));
 
 DROP POLICY IF EXISTS "Users can create reservations" ON public.reservations;
 CREATE POLICY "Users can create reservations"
   ON public.reservations FOR INSERT
   TO authenticated
-  WITH CHECK ((SELECT auth.uid()) = user_id AND public.is_active_user() AND NOT public.is_admin());
+  WITH CHECK ((SELECT auth.uid()) = user_id AND (SELECT public.is_active_user()) AND NOT (SELECT public.is_admin()));
 
 DROP POLICY IF EXISTS "Users can update own reservations" ON public.reservations;
-CREATE POLICY "Users can update own reservations"
-  ON public.reservations FOR UPDATE
-  TO authenticated
-  USING ((SELECT auth.uid()) = user_id AND status = 'PENDING' AND public.is_active_user())
-  WITH CHECK ((SELECT auth.uid()) = user_id AND status IN ('PENDING', 'CANCELLED') AND public.is_active_user());
-
 DROP POLICY IF EXISTS "Admins can update any reservation" ON public.reservations;
-CREATE POLICY "Admins can update any reservation"
+DROP POLICY IF EXISTS "Users or admins update reservations" ON public.reservations;
+CREATE POLICY "Users or admins update reservations"
   ON public.reservations FOR UPDATE
   TO authenticated
-  USING (public.is_admin())
-  WITH CHECK (public.is_admin());
+  USING (
+    ((SELECT auth.uid()) = user_id AND status = 'PENDING' AND (SELECT public.is_active_user()))
+    OR (SELECT public.is_admin())
+  )
+  WITH CHECK (
+    ((SELECT auth.uid()) = user_id AND status IN ('PENDING', 'CANCELLED') AND (SELECT public.is_active_user()))
+    OR (SELECT public.is_admin())
+  );
 
 DROP POLICY IF EXISTS "Users can delete own non-approved reservations" ON public.reservations;
-CREATE POLICY "Users can delete own non-approved reservations"
-  ON public.reservations FOR DELETE
-  TO authenticated
-  USING ((SELECT auth.uid()) = user_id AND status IN ('PENDING', 'CANCELLED', 'REJECTED') AND public.is_active_user());
-
 DROP POLICY IF EXISTS "Admins can delete any reservation" ON public.reservations;
-CREATE POLICY "Admins can delete any reservation"
+DROP POLICY IF EXISTS "Users or admins delete reservations" ON public.reservations;
+CREATE POLICY "Users or admins delete reservations"
   ON public.reservations FOR DELETE
   TO authenticated
-  USING (public.is_admin());
+  USING (
+    ((SELECT auth.uid()) = user_id AND status IN ('PENDING', 'CANCELLED', 'REJECTED') AND (SELECT public.is_active_user()))
+    OR (SELECT public.is_admin())
+  );
 
 -- DB-level RBAC lead-time, validation & state transition guard on reservations
 CREATE OR REPLACE FUNCTION public.guard_reservation_rbac()
@@ -423,6 +436,10 @@ SET search_path = ''
 AS $$
 BEGIN
   IF NEW.status IN ('PENDING', 'APPROVED') THEN
+    -- Serialize concurrent overlap checks for the same venue and date under READ COMMITTED
+    PERFORM pg_catalog.pg_advisory_xact_lock(
+      pg_catalog.hashtext(NEW.facility_id || ':' || NEW.date::TEXT)
+    );
     IF EXISTS (
       SELECT 1 FROM public.reservations r
       WHERE r.id <> NEW.id
@@ -505,6 +522,11 @@ CREATE TRIGGER broadcast_schedule_change_trigger
 
 CREATE INDEX IF NOT EXISTS idx_reservations_status_date
   ON public.reservations (status, date);
+CREATE INDEX IF NOT EXISTS idx_reservations_user_submitted
+  ON public.reservations (user_id, submitted_at DESC);
+CREATE INDEX IF NOT EXISTS idx_reservations_active_slot
+  ON public.reservations (facility_id, date)
+  WHERE status IN ('PENDING', 'APPROVED');
 
 -- 5. Requested Resources table
 CREATE TABLE IF NOT EXISTS public.requested_resources (
@@ -524,52 +546,65 @@ ALTER TABLE public.requested_resources
 ALTER TABLE public.requested_resources ENABLE ROW LEVEL SECURITY;
 
 DROP POLICY IF EXISTS "Users can view own requested resources" ON public.requested_resources;
-CREATE POLICY "Users can view own requested resources"
+DROP POLICY IF EXISTS "Admins can view all requested resources" ON public.requested_resources;
+DROP POLICY IF EXISTS "Users can insert requested resources" ON public.requested_resources;
+DROP POLICY IF EXISTS "Users can delete own pending requested resources" ON public.requested_resources;
+DROP POLICY IF EXISTS "Admins can manage requested resources" ON public.requested_resources;
+DROP POLICY IF EXISTS "Users or admins view requested resources" ON public.requested_resources;
+DROP POLICY IF EXISTS "Users or admins insert requested resources" ON public.requested_resources;
+DROP POLICY IF EXISTS "Admins update requested resources" ON public.requested_resources;
+DROP POLICY IF EXISTS "Users or admins delete requested resources" ON public.requested_resources;
+
+CREATE POLICY "Users or admins view requested resources"
   ON public.requested_resources FOR SELECT
   TO authenticated
   USING (
-    EXISTS (
+    (SELECT public.is_admin())
+    OR EXISTS (
       SELECT 1 FROM public.reservations
       WHERE id = reservation_id AND user_id = (SELECT auth.uid())
     )
   );
 
-DROP POLICY IF EXISTS "Admins can view all requested resources" ON public.requested_resources;
-CREATE POLICY "Admins can view all requested resources"
-  ON public.requested_resources FOR SELECT
-  TO authenticated
-  USING (public.is_admin());
-
-DROP POLICY IF EXISTS "Users can insert requested resources" ON public.requested_resources;
-CREATE POLICY "Users can insert requested resources"
+CREATE POLICY "Users or admins insert requested resources"
   ON public.requested_resources FOR INSERT
   TO authenticated
   WITH CHECK (
-    public.is_active_user()
-    AND EXISTS (
-      SELECT 1 FROM public.reservations
-      WHERE id = reservation_id AND user_id = (SELECT auth.uid())
+    (SELECT public.is_admin())
+    OR (
+      (SELECT public.is_active_user())
+      AND EXISTS (
+        SELECT 1 FROM public.reservations
+        WHERE id = reservation_id AND user_id = (SELECT auth.uid())
+      )
     )
   );
 
-DROP POLICY IF EXISTS "Users can delete own pending requested resources" ON public.requested_resources;
-CREATE POLICY "Users can delete own pending requested resources"
+CREATE POLICY "Admins update requested resources"
+  ON public.requested_resources FOR UPDATE
+  TO authenticated
+  USING ((SELECT public.is_admin()))
+  WITH CHECK ((SELECT public.is_admin()));
+
+CREATE POLICY "Users or admins delete requested resources"
   ON public.requested_resources FOR DELETE
   TO authenticated
   USING (
-    public.is_active_user()
-    AND EXISTS (
-      SELECT 1 FROM public.reservations
-      WHERE id = reservation_id AND user_id = (SELECT auth.uid()) AND status = 'PENDING'
+    (SELECT public.is_admin())
+    OR (
+      (SELECT public.is_active_user())
+      AND EXISTS (
+        SELECT 1 FROM public.reservations
+        WHERE id = reservation_id AND user_id = (SELECT auth.uid()) AND status = 'PENDING'
+      )
     )
   );
 
-DROP POLICY IF EXISTS "Admins can manage requested resources" ON public.requested_resources;
-CREATE POLICY "Admins can manage requested resources"
-  ON public.requested_resources FOR ALL
-  TO authenticated
-  USING (public.is_admin())
-  WITH CHECK (public.is_admin());
+CREATE INDEX IF NOT EXISTS idx_requested_resources_reservation_id
+  ON public.requested_resources (reservation_id);
+CREATE INDEX IF NOT EXISTS idx_requested_resources_resource_id
+  ON public.requested_resources (resource_id)
+  WHERE resource_id IS NOT NULL;
 
 -- 6. Approval Logs table
 CREATE TABLE IF NOT EXISTS public.approval_logs (
@@ -602,7 +637,7 @@ CREATE POLICY "Users view own reservation logs or admins view all"
   ON public.approval_logs FOR SELECT
   TO authenticated
   USING (
-    public.is_admin()
+    (SELECT public.is_admin())
     OR EXISTS (
       SELECT 1 FROM public.reservations r
       WHERE r.id = reservation_id AND r.user_id = (SELECT auth.uid())
@@ -615,7 +650,7 @@ CREATE POLICY "Admins or owners for submissions can insert logs"
   ON public.approval_logs FOR INSERT
   TO authenticated
   WITH CHECK (
-    public.is_admin()
+    (SELECT public.is_admin())
     OR (
       action IN ('SUBMITTED', 'RESERVATION_UPDATED')
       AND actor_role IN ('STUDENT', 'FACULTY')
@@ -625,6 +660,11 @@ CREATE POLICY "Admins or owners for submissions can insert logs"
       )
     )
   );
+
+CREATE INDEX IF NOT EXISTS idx_approval_logs_timestamp
+  ON public.approval_logs (timestamp DESC);
+CREATE INDEX IF NOT EXISTS idx_approval_logs_reservation_id
+  ON public.approval_logs (reservation_id);
 
 -- 7. Notifications table & per-user read tracking
 CREATE TABLE IF NOT EXISTS public.notifications (
@@ -662,7 +702,7 @@ CREATE POLICY "Authorized notification inserts"
   ON public.notifications FOR INSERT
   TO authenticated
   WITH CHECK (
-    public.is_admin()
+    (SELECT public.is_admin())
     OR (
       type = 'RESERVATION_SUBMITTED'
       AND (
@@ -685,30 +725,28 @@ CREATE POLICY "Authorized notification inserts"
   );
 
 DROP POLICY IF EXISTS "Users can update own notifications" ON public.notifications;
-CREATE POLICY "Users can update own notifications"
-  ON public.notifications FOR UPDATE
-  TO authenticated
-  USING (user_id = (SELECT auth.uid()))
-  WITH CHECK (user_id = (SELECT auth.uid()));
-
 DROP POLICY IF EXISTS "Admins can update all notifications" ON public.notifications;
-CREATE POLICY "Admins can update all notifications"
+DROP POLICY IF EXISTS "Users or admins update notifications" ON public.notifications;
+CREATE POLICY "Users or admins update notifications"
   ON public.notifications FOR UPDATE
   TO authenticated
-  USING (public.is_admin())
-  WITH CHECK (public.is_admin());
+  USING (user_id = (SELECT auth.uid()) OR (SELECT public.is_admin()))
+  WITH CHECK (user_id = (SELECT auth.uid()) OR (SELECT public.is_admin()));
 
 DROP POLICY IF EXISTS "Users can delete own notifications" ON public.notifications;
-CREATE POLICY "Users can delete own notifications"
-  ON public.notifications FOR DELETE
-  TO authenticated
-  USING (user_id = (SELECT auth.uid()));
-
 DROP POLICY IF EXISTS "Admins can delete any notification" ON public.notifications;
-CREATE POLICY "Admins can delete any notification"
+DROP POLICY IF EXISTS "Users or admins delete notifications" ON public.notifications;
+CREATE POLICY "Users or admins delete notifications"
   ON public.notifications FOR DELETE
   TO authenticated
-  USING (public.is_admin());
+  USING (user_id = (SELECT auth.uid()) OR (SELECT public.is_admin()));
+
+CREATE INDEX IF NOT EXISTS idx_notifications_user_ts
+  ON public.notifications (user_id, timestamp DESC)
+  WHERE user_id IS NOT NULL;
+CREATE INDEX IF NOT EXISTS idx_notifications_target_role_ts
+  ON public.notifications (target_role, timestamp DESC)
+  WHERE target_role IS NOT NULL;
 
 CREATE TABLE IF NOT EXISTS public.notification_reads (
   notification_id TEXT NOT NULL REFERENCES public.notifications(id) ON DELETE CASCADE,
@@ -729,6 +767,9 @@ CREATE POLICY "Users manage own notification reads"
   TO authenticated
   USING ((SELECT auth.uid()) = user_id)
   WITH CHECK ((SELECT auth.uid()) = user_id);
+
+CREATE INDEX IF NOT EXISTS idx_notification_reads_user_id
+  ON public.notification_reads (user_id);
 
 -- 8. Atomic Transaction RPCs (SECURITY INVOKER preserves caller RLS & triggers)
 CREATE OR REPLACE FUNCTION public.create_reservation_tx(
@@ -1536,6 +1577,14 @@ END $$;
 
 CREATE INDEX IF NOT EXISTS idx_equipment_borrowers_status_date
   ON public.equipment_borrowers (status, borrow_date DESC);
+CREATE INDEX IF NOT EXISTS idx_equipment_borrowers_user_created
+  ON public.equipment_borrowers (user_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_equipment_borrowers_resource_id
+  ON public.equipment_borrowers (resource_id)
+  WHERE resource_id IS NOT NULL;
+CREATE INDEX IF NOT EXISTS idx_equipment_borrowers_has_proof
+  ON public.equipment_borrowers (created_at DESC)
+  WHERE return_proof_image IS NOT NULL;
 
 GRANT SELECT, INSERT, UPDATE, DELETE ON public.equipment_borrowers TO authenticated;
 ALTER TABLE public.equipment_borrowers ENABLE ROW LEVEL SECURITY;
@@ -1544,31 +1593,31 @@ DROP POLICY IF EXISTS "Borrowers view own equipment loans" ON public.equipment_b
 CREATE POLICY "Borrowers view own equipment loans"
   ON public.equipment_borrowers FOR SELECT
   TO authenticated
-  USING ((SELECT auth.uid()) = user_id OR public.is_admin());
+  USING ((SELECT auth.uid()) = user_id OR (SELECT public.is_admin()));
 
 DROP POLICY IF EXISTS "Users request own equipment borrow" ON public.equipment_borrowers;
 CREATE POLICY "Users request own equipment borrow"
   ON public.equipment_borrowers FOR INSERT
   TO authenticated
   WITH CHECK (
-    public.is_admin()
-    OR ((SELECT auth.uid()) = user_id AND public.is_active_user() AND status = 'PENDING')
+    (SELECT public.is_admin())
+    OR ((SELECT auth.uid()) = user_id AND (SELECT public.is_active_user()) AND status = 'PENDING')
   );
 
 DROP POLICY IF EXISTS "Admins manage equipment borrowers" ON public.equipment_borrowers;
 CREATE POLICY "Admins manage equipment borrowers"
   ON public.equipment_borrowers FOR UPDATE
   TO authenticated
-  USING (public.is_admin())
-  WITH CHECK (public.is_admin());
+  USING ((SELECT public.is_admin()))
+  WITH CHECK ((SELECT public.is_admin()));
 
 DROP POLICY IF EXISTS "Borrowers or admins delete equipment loans" ON public.equipment_borrowers;
 CREATE POLICY "Borrowers or admins delete equipment loans"
   ON public.equipment_borrowers FOR DELETE
   TO authenticated
   USING (
-    public.is_admin()
-    OR ((SELECT auth.uid()) = user_id AND status = 'PENDING' AND public.is_active_user())
+    (SELECT public.is_admin())
+    OR ((SELECT auth.uid()) = user_id AND status = 'PENDING' AND (SELECT public.is_active_user()))
   );
 
 CREATE OR REPLACE FUNCTION public.get_equipment_borrowers()
@@ -2029,6 +2078,57 @@ BEGIN
   END IF;
 END;
 $$;
+
+-- Least-privilege EXECUTE grants: block anon/PUBLIC from calling triggers or authenticated RPCs directly
+REVOKE ALL ON FUNCTION public.handle_new_user() FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION public.protect_profile_privileged_fields() FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION public.guard_reservation_rbac() FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION public.prevent_reservation_overlap() FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION public.broadcast_schedule_change() FROM PUBLIC, anon, authenticated;
+
+REVOKE ALL ON FUNCTION public.is_admin() FROM PUBLIC, anon;
+REVOKE ALL ON FUNCTION public.is_active_user() FROM PUBLIC, anon;
+REVOKE ALL ON FUNCTION public.get_facility_schedule() FROM PUBLIC, anon;
+REVOKE ALL ON FUNCTION public.create_reservation_tx(TEXT, TEXT, TEXT, TEXT, TEXT, DATE, TEXT, TEXT, INT, TIMESTAMPTZ, TEXT, JSONB, TEXT, TEXT, TEXT) FROM PUBLIC, anon;
+REVOKE ALL ON FUNCTION public.approve_reservation_tx(TEXT, TIMESTAMPTZ, TEXT, TEXT, TEXT) FROM PUBLIC, anon;
+REVOKE ALL ON FUNCTION public.reject_reservation_tx(TEXT, TIMESTAMPTZ, TEXT, TEXT, TEXT) FROM PUBLIC, anon;
+REVOKE ALL ON FUNCTION public.complete_reservation_tx(TEXT, TIMESTAMPTZ, TEXT) FROM PUBLIC, anon;
+REVOKE ALL ON FUNCTION public.update_reservation_tx(TEXT, TEXT, TEXT, TEXT, TEXT, DATE, TEXT, TEXT, INT, JSONB, TEXT, TEXT) FROM PUBLIC, anon;
+REVOKE ALL ON FUNCTION public.delete_reservation_tx(TEXT, TEXT) FROM PUBLIC, anon;
+REVOKE ALL ON FUNCTION public.admin_update_user_access_tx(UUID, TEXT, TEXT, TEXT, TEXT) FROM PUBLIC, anon;
+REVOKE ALL ON FUNCTION public.admin_update_facility_tx(TEXT, JSONB, TEXT, TEXT, TEXT) FROM PUBLIC, anon;
+REVOKE ALL ON FUNCTION public.delete_resource_tx(TEXT, TEXT) FROM PUBLIC, anon;
+REVOKE ALL ON FUNCTION public.create_resource_tx(TEXT, TEXT, TEXT, TEXT, INT, INT, TEXT, TEXT, TEXT) FROM PUBLIC, anon;
+REVOKE ALL ON FUNCTION public.get_equipment_borrowers() FROM PUBLIC, anon;
+REVOKE ALL ON FUNCTION public.create_equipment_borrow_tx(TEXT, TEXT, TEXT, TEXT, TEXT, TEXT, TEXT, INT, TEXT, DATE, DATE, TEXT) FROM PUBLIC, anon;
+REVOKE ALL ON FUNCTION public.approve_equipment_borrow_tx(TEXT, TEXT) FROM PUBLIC, anon;
+REVOKE ALL ON FUNCTION public.submit_equipment_return_proof_tx(TEXT, TEXT, TEXT) FROM PUBLIC, anon;
+REVOKE ALL ON FUNCTION public.return_equipment_borrow_tx(TEXT, TEXT, TEXT) FROM PUBLIC, anon;
+REVOKE ALL ON FUNCTION public.reject_equipment_return_proof_tx(TEXT, TEXT) FROM PUBLIC, anon;
+REVOKE ALL ON FUNCTION public.reject_equipment_borrow_tx(TEXT, TEXT) FROM PUBLIC, anon;
+REVOKE ALL ON FUNCTION public.delete_equipment_borrow_tx(TEXT) FROM PUBLIC, anon;
+
+GRANT EXECUTE ON FUNCTION public.is_admin() TO authenticated;
+GRANT EXECUTE ON FUNCTION public.is_active_user() TO authenticated;
+GRANT EXECUTE ON FUNCTION public.get_facility_schedule() TO authenticated;
+GRANT EXECUTE ON FUNCTION public.create_reservation_tx(TEXT, TEXT, TEXT, TEXT, TEXT, DATE, TEXT, TEXT, INT, TIMESTAMPTZ, TEXT, JSONB, TEXT, TEXT, TEXT) TO authenticated;
+GRANT EXECUTE ON FUNCTION public.approve_reservation_tx(TEXT, TIMESTAMPTZ, TEXT, TEXT, TEXT) TO authenticated;
+GRANT EXECUTE ON FUNCTION public.reject_reservation_tx(TEXT, TIMESTAMPTZ, TEXT, TEXT, TEXT) TO authenticated;
+GRANT EXECUTE ON FUNCTION public.complete_reservation_tx(TEXT, TIMESTAMPTZ, TEXT) TO authenticated;
+GRANT EXECUTE ON FUNCTION public.update_reservation_tx(TEXT, TEXT, TEXT, TEXT, TEXT, DATE, TEXT, TEXT, INT, JSONB, TEXT, TEXT) TO authenticated;
+GRANT EXECUTE ON FUNCTION public.delete_reservation_tx(TEXT, TEXT) TO authenticated;
+GRANT EXECUTE ON FUNCTION public.admin_update_user_access_tx(UUID, TEXT, TEXT, TEXT, TEXT) TO authenticated;
+GRANT EXECUTE ON FUNCTION public.admin_update_facility_tx(TEXT, JSONB, TEXT, TEXT, TEXT) TO authenticated;
+GRANT EXECUTE ON FUNCTION public.delete_resource_tx(TEXT, TEXT) TO authenticated;
+GRANT EXECUTE ON FUNCTION public.create_resource_tx(TEXT, TEXT, TEXT, TEXT, INT, INT, TEXT, TEXT, TEXT) TO authenticated;
+GRANT EXECUTE ON FUNCTION public.get_equipment_borrowers() TO authenticated;
+GRANT EXECUTE ON FUNCTION public.create_equipment_borrow_tx(TEXT, TEXT, TEXT, TEXT, TEXT, TEXT, TEXT, INT, TEXT, DATE, DATE, TEXT) TO authenticated;
+GRANT EXECUTE ON FUNCTION public.approve_equipment_borrow_tx(TEXT, TEXT) TO authenticated;
+GRANT EXECUTE ON FUNCTION public.submit_equipment_return_proof_tx(TEXT, TEXT, TEXT) TO authenticated;
+GRANT EXECUTE ON FUNCTION public.return_equipment_borrow_tx(TEXT, TEXT, TEXT) TO authenticated;
+GRANT EXECUTE ON FUNCTION public.reject_equipment_return_proof_tx(TEXT, TEXT) TO authenticated;
+GRANT EXECUTE ON FUNCTION public.reject_equipment_borrow_tx(TEXT, TEXT) TO authenticated;
+GRANT EXECUTE ON FUNCTION public.delete_equipment_borrow_tx(TEXT) TO authenticated;
 
 -- Realtime: broadcast row changes (RLS still filters per subscriber)
 DO $$

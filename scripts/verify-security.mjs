@@ -17,6 +17,7 @@ async function main() {
   const anonFac = await anon.from("facilities").select("id");
   const anonProf = await anon.from("profiles").select("id");
   const anonRes = await anon.from("reservations").select("id");
+  const anonSched = await anon.rpc("get_facility_schedule");
 
   const svc = serviceKey
     ? createClient(url, serviceKey, { auth: { persistSession: false } })
@@ -88,6 +89,7 @@ async function main() {
       anon_facilities_public: (anonFac.data?.length ?? 0) > 0,
       anon_profiles_blocked: (anonProf.data?.length ?? 0) === 0,
       anon_reservations_blocked: (anonRes.data?.length ?? 0) === 0,
+      anon_schedule_rpc_blocked: Boolean(anonSched.error),
       student_sees_own_profile_only: stuProfiles.data?.length === 1,
       student_role_escalation_blocked: Boolean(privAttempt.error),
       student_approval_logs_count: stuLogs.data?.length ?? 0,
@@ -101,6 +103,7 @@ async function main() {
       report.anon_facilities_public &&
       report.anon_profiles_blocked &&
       report.anon_reservations_blocked &&
+      report.anon_schedule_rpc_blocked &&
       report.student_sees_own_profile_only &&
       report.student_role_escalation_blocked &&
       report.notification_reads_dismissed_ready &&
