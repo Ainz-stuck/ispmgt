@@ -54,10 +54,10 @@ export async function createEphemeralUser(svc, { role, department = "College of 
   if (error || !data.user) {
     throw error || new Error("Failed to create temporary verification user.");
   }
-  if (role === "ADMINISTRATOR") {
+  if (role === "ADMINISTRATOR" || role === "FACULTY") {
     const { error: promoErr } = await svc
       .from("profiles")
-      .update({ role: "ADMINISTRATOR" })
+      .update({ role })
       .eq("id", data.user.id);
     if (promoErr) throw promoErr;
   }

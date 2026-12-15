@@ -279,8 +279,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       };
     }
 
-    // Standard Student / Faculty & Staff signup (role enforced in DB trigger)
-    const targetRole = payload.role === "FACULTY" ? "FACULTY" : "STUDENT";
+    // Public registrations always start as STUDENT (enforced in Postgres handle_new_user trigger)
+    const targetRole = "STUDENT" as const;
 
     isExplicitLoginRef.current = true;
     try {

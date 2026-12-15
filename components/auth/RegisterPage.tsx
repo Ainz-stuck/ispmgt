@@ -33,9 +33,6 @@ export function RegisterPage() {
   const [confirmPassword, setConfirmPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
 
-  // Role Selection (Student or Faculty & Staff)
-  const [role, setRole] = useState<"STUDENT" | "FACULTY">("STUDENT");
-
   const [error, setError] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(false);
 
@@ -83,7 +80,7 @@ export function RegisterPage() {
       department,
       studentOrEmployeeId: studentOrEmployeeId.trim(),
       password,
-      role,
+      role: "STUDENT",
     });
 
     setIsLoading(false);
@@ -133,9 +130,9 @@ export function RegisterPage() {
           <div className="p-3 bg-zinc-50 dark:bg-zinc-800/60 rounded-xl border border-zinc-200 dark:border-zinc-700 text-xs flex items-start gap-2.5">
             <ShieldCheck size={16} className="text-[#0F5132] shrink-0 mt-0.5" />
             <div className="text-zinc-600 dark:text-zinc-400 leading-relaxed text-[11px]">
-              Public registration is available for <strong>Students</strong> and{" "}
-              <strong>Faculty &amp; Staff</strong>. Facility Administrator accounts are issued internally
-              by the Central Operations Directorate.
+              New public accounts start with <strong>Student</strong> access.{" "}
+              <strong>Faculty &amp; Staff</strong> and <strong>Facility Administrator</strong> roles are
+              assigned by the Facility Administrator in User Management.
             </div>
           </div>
 
@@ -148,21 +145,6 @@ export function RegisterPage() {
           )}
 
           <form onSubmit={handleSubmit} className="space-y-4">
-            {/* Role Selection Dropdown */}
-            <div className="p-3.5 bg-emerald-50/50 dark:bg-emerald-950/20 rounded-xl border border-emerald-200 dark:border-emerald-800">
-              <Select
-                label="Account Role Type"
-                value={role}
-                onChange={(e) => setRole(e.target.value as "STUDENT" | "FACULTY")}
-                options={[
-                  { value: "STUDENT", label: "Student (Collegiate & Organization Reservations · 3-Day Lead Time)" },
-                  { value: "FACULTY", label: "Faculty & Staff (Priority Academic & Operational Allocations)" },
-                ]}
-                helperText="Select your primary academic standing with the university."
-                required
-              />
-            </div>
-
             {/* Section: Personal Information */}
             <div className="space-y-3 pt-2">
               <div className="text-[10px] font-bold text-zinc-400 uppercase tracking-widest">
@@ -216,7 +198,7 @@ export function RegisterPage() {
                 />
                 <Input
                   label="Student / Employee ID"
-                  placeholder={role === "STUDENT" ? "e.g. 2026-10482" : "e.g. EMP-1042"}
+                  placeholder="e.g. 2026-10482 or EMP-1042"
                   value={studentOrEmployeeId}
                   onChange={(e) => setStudentOrEmployeeId(e.target.value)}
                   helperText="Official CHMSU campus ID number"

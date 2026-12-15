@@ -125,26 +125,18 @@ CREATE POLICY "Users or admins can update profiles"
   WITH CHECK (((SELECT auth.uid()) = id AND (SELECT public.is_active_user())) OR (SELECT public.is_admin()));
 
 DROP POLICY IF EXISTS "Users can insert own profile" ON public.profiles;
-CREATE POLICY "Users can insert own profile"
-  ON public.profiles FOR INSERT
-  TO authenticated
-  WITH CHECK ((SELECT auth.uid()) = id);
 
--- Auto-create profile trigger on signup (never trusts ADMINISTRATOR from public signup metadata)
+-- Auto-create profile trigger on signup (enforces @chmsu.edu.ph domain; public signups start as STUDENT)
 CREATE OR REPLACE FUNCTION public.handle_new_user()
 RETURNS TRIGGER
 LANGUAGE plpgsql
 SECURITY DEFINER
 SET search_path = ''
 AS $$
-DECLARE
-  assigned_role TEXT;
 BEGIN
-  assigned_role := CASE
-    WHEN (NEW.raw_user_meta_data->>'role') IN ('STUDENT', 'FACULTY')
-      THEN NEW.raw_user_meta_data->>'role'
-    ELSE 'STUDENT'
-  END;
+  IF COALESCE(NEW.email, '') !~* '^[^@\s]+@chmsu\.edu\.ph$' THEN
+    RAISE EXCEPTION 'VALIDATION_ERROR: Only official @chmsu.edu.ph institutional email addresses may register.';
+  END IF;
 
   INSERT INTO public.profiles (
     id, name, first_name, last_name, email,
@@ -158,7 +150,7 @@ BEGIN
     NEW.email,
     COALESCE(NEW.raw_user_meta_data->>'contact_number', ''),
     COALESCE(NEW.raw_user_meta_data->>'department', ''),
-    assigned_role,
+    'STUDENT',
     COALESCE(NEW.raw_user_meta_data->>'student_or_employee_id', ''),
     'ACTIVE'
   )
@@ -248,7 +240,7 @@ ALTER TABLE public.resources ENABLE ROW LEVEL SECURITY;
 DROP POLICY IF EXISTS "Resources are viewable by authenticated users" ON public.resources;
 CREATE POLICY "Resources are viewable by authenticated users"
   ON public.resources FOR SELECT
-  TO authenticated USING (true);
+  TO authenticated USING ((SELECT public.is_active_user()));
 
 DROP POLICY IF EXISTS "Admins can manage resources" ON public.resources;
 DROP POLICY IF EXISTS "Admins can insert resources" ON public.resources;
@@ -390,6 +382,8 @@ BEGIN
       campus_today := (now() AT TIME ZONE 'Asia/Manila')::date;
       IF COALESCE(requester_role, 'STUDENT') = 'STUDENT' AND NEW.date < (campus_today + 3) THEN
         RAISE EXCEPTION 'LEAD_TIME_VIOLATION: Student reservations require at least 3 days advance notice (earliest allowed: %).', (campus_today + 3);
+      ELSIF NEW.date < campus_today THEN
+        RAISE EXCEPTION 'LEAD_TIME_VIOLATION: Reservation date cannot be in the past (earliest allowed: %).', campus_today;
       END IF;
     END IF;
     RETURN NEW;
@@ -413,6 +407,8 @@ BEGIN
         campus_today := (now() AT TIME ZONE 'Asia/Manila')::date;
         IF COALESCE(requester_role, 'STUDENT') = 'STUDENT' AND NEW.date < (campus_today + 3) THEN
           RAISE EXCEPTION 'LEAD_TIME_VIOLATION: Student reservations require at least 3 days advance notice (earliest allowed: %).', (campus_today + 3);
+        ELSIF NEW.date < campus_today THEN
+          RAISE EXCEPTION 'LEAD_TIME_VIOLATION: Reservation date cannot be in the past (earliest allowed: %).', campus_today;
         END IF;
       END IF;
     END IF;
@@ -499,6 +495,7 @@ AS $$
   JOIN public.facilities f ON f.id = r.facility_id
   JOIN public.profiles p ON p.id = r.user_id
   WHERE (SELECT auth.uid()) IS NOT NULL
+    AND (SELECT public.is_active_user())
     AND r.status IN ('PENDING', 'APPROVED')
     AND r.date >= ((date_trunc('month', now() AT TIME ZONE 'Asia/Manila'))::date - 31);
 $$;
@@ -538,6 +535,9 @@ CREATE TABLE IF NOT EXISTS public.requested_resources (
 );
 
 ALTER TABLE public.requested_resources ALTER COLUMN resource_id DROP NOT NULL;
+ALTER TABLE public.requested_resources DROP CONSTRAINT IF EXISTS requested_resources_quantity_check;
+ALTER TABLE public.requested_resources
+  ADD CONSTRAINT requested_resources_quantity_check CHECK (quantity >= 1);
 ALTER TABLE public.requested_resources DROP CONSTRAINT IF EXISTS requested_resources_resource_id_fkey;
 ALTER TABLE public.requested_resources
   ADD CONSTRAINT requested_resources_resource_id_fkey
@@ -569,16 +569,7 @@ CREATE POLICY "Users or admins view requested resources"
 CREATE POLICY "Users or admins insert requested resources"
   ON public.requested_resources FOR INSERT
   TO authenticated
-  WITH CHECK (
-    (SELECT public.is_admin())
-    OR (
-      (SELECT public.is_active_user())
-      AND EXISTS (
-        SELECT 1 FROM public.reservations
-        WHERE id = reservation_id AND user_id = (SELECT auth.uid())
-      )
-    )
-  );
+  WITH CHECK ((SELECT public.is_admin()));
 
 CREATE POLICY "Admins update requested resources"
   ON public.requested_resources FOR UPDATE
@@ -589,16 +580,7 @@ CREATE POLICY "Admins update requested resources"
 CREATE POLICY "Users or admins delete requested resources"
   ON public.requested_resources FOR DELETE
   TO authenticated
-  USING (
-    (SELECT public.is_admin())
-    OR (
-      (SELECT public.is_active_user())
-      AND EXISTS (
-        SELECT 1 FROM public.reservations
-        WHERE id = reservation_id AND user_id = (SELECT auth.uid()) AND status = 'PENDING'
-      )
-    )
-  );
+  USING ((SELECT public.is_admin()));
 
 CREATE INDEX IF NOT EXISTS idx_requested_resources_reservation_id
   ON public.requested_resources (reservation_id);
@@ -649,17 +631,7 @@ DROP POLICY IF EXISTS "Admins or owners for submissions can insert logs" ON publ
 CREATE POLICY "Admins or owners for submissions can insert logs"
   ON public.approval_logs FOR INSERT
   TO authenticated
-  WITH CHECK (
-    (SELECT public.is_admin())
-    OR (
-      action IN ('SUBMITTED', 'RESERVATION_UPDATED')
-      AND actor_role IN ('STUDENT', 'FACULTY')
-      AND EXISTS (
-        SELECT 1 FROM public.reservations r
-        WHERE r.id = reservation_id AND r.user_id = (SELECT auth.uid())
-      )
-    )
-  );
+  WITH CHECK ((SELECT public.is_admin()));
 
 CREATE INDEX IF NOT EXISTS idx_approval_logs_timestamp
   ON public.approval_logs (timestamp DESC);
@@ -699,10 +671,13 @@ CREATE POLICY "Users can view own notifications"
   ON public.notifications FOR SELECT
   TO authenticated
   USING (
-    user_id = (SELECT auth.uid())
-    OR target_role = 'ALL'
-    OR target_role = (
-      SELECT role FROM public.profiles WHERE id = (SELECT auth.uid())
+    (SELECT public.is_active_user())
+    AND (
+      user_id = (SELECT auth.uid())
+      OR target_role = 'ALL'
+      OR target_role = (
+        SELECT role FROM public.profiles WHERE id = (SELECT auth.uid())
+      )
     )
   );
 
@@ -714,23 +689,10 @@ CREATE POLICY "Authorized notification inserts"
   WITH CHECK (
     (SELECT public.is_admin())
     OR (
-      type = 'RESERVATION_SUBMITTED'
-      AND (
-        user_id = (SELECT auth.uid())
-        OR (user_id IS NULL AND target_role = 'ADMINISTRATOR')
-      )
-      AND (
-        reservation_id IS NULL
-        OR EXISTS (
-          SELECT 1 FROM public.reservations r
-          WHERE r.id = reservation_id AND r.user_id = (SELECT auth.uid())
-        )
-      )
-    )
-    OR (
       type = 'ACCOUNT_SECURITY'
       AND user_id = (SELECT auth.uid())
       AND target_role IS NULL
+      AND (SELECT public.is_active_user())
     )
   );
 
@@ -801,12 +763,13 @@ CREATE OR REPLACE FUNCTION public.create_reservation_tx(
 )
 RETURNS VOID
 LANGUAGE plpgsql
-SECURITY INVOKER
+SECURITY DEFINER
 SET search_path = ''
 AS $$
 DECLARE
   v_uid UUID := (SELECT auth.uid());
   v_actor RECORD;
+  v_facility_name TEXT;
 BEGIN
   IF v_uid IS NULL THEN
     RAISE EXCEPTION 'FORBIDDEN: Authentication required.';
@@ -823,6 +786,14 @@ BEGIN
     RAISE EXCEPTION 'FORBIDDEN: Administrators oversee reservations and cannot submit facility bookings.';
   END IF;
 
+  SELECT name INTO v_facility_name
+  FROM public.facilities
+  WHERE id = p_facility_id;
+
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'VALIDATION_ERROR: Selected facility does not exist.';
+  END IF;
+
   INSERT INTO public.reservations (
     id, reservation_code, facility_id, user_id, event_name, purpose,
     date, start_time, end_time, expected_attendees, status, submitted_at
@@ -836,17 +807,19 @@ BEGIN
     SELECT
       elem->>'id',
       p_id,
-      elem->>'resource_id',
-      elem->>'name',
+      inv.id,
+      inv.name,
       GREATEST(1, COALESCE((elem->>'quantity')::INT, 1))
-    FROM jsonb_array_elements(p_resources) AS elem;
+    FROM jsonb_array_elements(p_resources) AS elem
+    JOIN public.resources inv ON inv.id = (elem->>'resource_id')
+    WHERE inv.condition <> 'UNDER_REPAIR';
   END IF;
 
   INSERT INTO public.approval_logs (
     id, reservation_id, reservation_code, event_name, facility_name,
     actor_name, actor_role, action, timestamp, notes
   ) VALUES (
-    p_log_id, p_id, p_reservation_code, p_event_name, p_facility_name,
+    p_log_id, p_id, p_reservation_code, p_event_name, v_facility_name,
     v_actor.name, v_actor.role, 'SUBMITTED', p_submitted_at,
     'Reservation submitted and queued for administrator schedule review.'
   );
@@ -856,14 +829,14 @@ BEGIN
   ) VALUES
     (
       p_user_notif_id, v_uid, NULL,
-      'Reservation Submitted: ' || p_facility_name,
+      'Reservation Submitted: ' || v_facility_name,
       'Your booking request ' || p_reservation_code || ' for "' || p_event_name || '" has been logged and is pending review.',
       'RESERVATION_SUBMITTED', p_submitted_at, false, p_id
     ),
     (
       p_admin_notif_id, NULL, 'ADMINISTRATOR',
-      'New Reservation Request: ' || p_facility_name,
-      v_actor.name || ' (' || v_actor.role || ') requested ' || p_facility_name || ' for "' || p_event_name || '" on ' || p_date::TEXT || '.',
+      'New Reservation Request: ' || v_facility_name,
+      v_actor.name || ' (' || v_actor.role || ') requested ' || v_facility_name || ' for "' || p_event_name || '" on ' || p_date::TEXT || '.',
       'RESERVATION_SUBMITTED', p_submitted_at, false, p_id
     );
 END;
@@ -1150,14 +1123,19 @@ CREATE OR REPLACE FUNCTION public.update_reservation_tx(
 )
 RETURNS VOID
 LANGUAGE plpgsql
-SECURITY INVOKER
+SECURITY DEFINER
 SET search_path = ''
 AS $$
 DECLARE
   v_uid UUID := (SELECT auth.uid());
   v_actor RECORD;
   v_res RECORD;
+  v_facility_name TEXT;
 BEGIN
+  IF v_uid IS NULL THEN
+    RAISE EXCEPTION 'FORBIDDEN: Authentication required.';
+  END IF;
+
   SELECT name, role, status INTO v_actor
   FROM public.profiles
   WHERE id = v_uid;
@@ -1166,7 +1144,7 @@ BEGIN
     RAISE EXCEPTION 'FORBIDDEN: Account suspended or profile missing.';
   END IF;
 
-  SELECT id, reservation_code, status
+  SELECT id, user_id, reservation_code, status
   INTO v_res
   FROM public.reservations
   WHERE id = p_reservation_id
@@ -1175,8 +1153,19 @@ BEGIN
   IF NOT FOUND THEN
     RAISE EXCEPTION 'Reservation record not found.';
   END IF;
+  IF v_res.user_id <> v_uid AND NOT public.is_admin() THEN
+    RAISE EXCEPTION 'FORBIDDEN: You can only edit your own pending reservations.';
+  END IF;
   IF v_res.status <> 'PENDING' THEN
     RAISE EXCEPTION 'FORBIDDEN: Only pending reservations can be edited.';
+  END IF;
+
+  SELECT name INTO v_facility_name
+  FROM public.facilities
+  WHERE id = p_facility_id;
+
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'VALIDATION_ERROR: Selected facility does not exist.';
   END IF;
 
   UPDATE public.reservations
@@ -1197,21 +1186,21 @@ BEGIN
     SELECT
       elem->>'id',
       p_reservation_id,
-      CASE
-        WHEN NULLIF(elem->>'resource_id', '') IS NULL OR (elem->>'resource_id') LIKE 'deleted-%' THEN NULL
-        ELSE elem->>'resource_id'
-      END,
-      elem->>'name',
+      inv.id,
+      inv.name,
       GREATEST(1, COALESCE((elem->>'quantity')::INT, 1))
-    FROM jsonb_array_elements(p_resources) AS elem;
+    FROM jsonb_array_elements(p_resources) AS elem
+    JOIN public.resources inv ON inv.id = (elem->>'resource_id')
+    WHERE inv.condition <> 'UNDER_REPAIR';
   END IF;
 
   INSERT INTO public.approval_logs (
     id, reservation_id, reservation_code, event_name, facility_name,
     actor_name, actor_role, action, timestamp, notes
   ) VALUES (
-    p_log_id, p_reservation_id, v_res.reservation_code, p_event_name, p_facility_name,
-    v_actor.name, v_actor.role, 'RESERVATION_UPDATED', now(), p_log_notes
+    p_log_id, p_reservation_id, v_res.reservation_code, p_event_name, v_facility_name,
+    v_actor.name, v_actor.role, 'RESERVATION_UPDATED', now(),
+    'Pending reservation updated (' || v_facility_name || ' · ' || p_date::TEXT || ' ' || p_start_time || '-' || p_end_time || ').'
   );
 END;
 $$;

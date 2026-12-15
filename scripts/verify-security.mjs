@@ -74,8 +74,41 @@ async function main() {
       type: "BORROW_REQUESTED",
       read: false,
     });
+    const resNotifSpoofAttempt = await stu.from("notifications").insert({
+      id: `audit-res-spoof-${Date.now()}`,
+      user_id: null,
+      target_role: "ADMINISTRATOR",
+      title: "Spoof Reservation",
+      message: "Unauthorized admin alert",
+      type: "RESERVATION_SUBMITTED",
+      reservation_id: null,
+      read: false,
+    });
+    const logSpoofAttempt = await stu.from("approval_logs").insert({
+      id: `audit-log-spoof-${Date.now()}`,
+      reservation_id: "fake-res",
+      reservation_code: "US-FAKE",
+      event_name: "Spoofed Audit Entry",
+      facility_name: "Function Hall",
+      actor_name: "CHMSU Administrator",
+      actor_role: "STUDENT",
+      action: "SUBMITTED",
+      notes: "Unauthorized log entry",
+    });
+    const reqResTamperAttempt = await stu.from("requested_resources").insert({
+      id: `audit-rr-spoof-${Date.now()}`,
+      reservation_id: "fake-res",
+      resource_id: null,
+      name: "Tampered Item",
+      quantity: 1,
+    });
 
     let leadTimeStatus = "SKIPPED (no SUPABASE_SERVICE_ROLE_KEY for guaranteed cleanup)";
+    let nonChmsuSignupBlocked = false;
+    let deactivatedReadsBlocked = false;
+    let facultyPastDateBlocked = false;
+    let ephemeralFacultyId = null;
+
     if (svc) {
       const probeId = `audit-sec-${Date.now()}`;
       try {
@@ -99,6 +132,58 @@ async function main() {
       } finally {
         await svc.from("reservations").delete().eq("id", probeId);
       }
+
+      // Check non-@chmsu.edu.ph signup rejection at handle_new_user trigger
+      const badSignup = await svc.auth.admin.createUser({
+        email: `audit.external.${Date.now()}@gmail.com`,
+        password: `UniSpace!${Date.now()}`,
+        email_confirm: true,
+      });
+      nonChmsuSignupBlocked = Boolean(badSignup.error);
+      if (badSignup.data?.user?.id) {
+        await deleteEphemeralUser(svc, badSignup.data.user.id);
+      }
+
+      // Check faculty past-date rejection
+      const facTmp = await createEphemeralUser(svc, { role: "FACULTY" });
+      ephemeralFacultyId = facTmp.id;
+      const fac = createClient(url, anonKey, { auth: { persistSession: false } });
+      const facProbeId = `audit-fac-past-${Date.now()}`;
+      try {
+        const facLogin = await fac.auth.signInWithPassword({
+          email: facTmp.email,
+          password: facTmp.password,
+        });
+        if (facLogin.error) throw facLogin.error;
+        const { error: facPastErr } = await fac.from("reservations").insert({
+          id: facProbeId,
+          reservation_code: "US-AUDIT-FAC-PAST",
+          facility_id: "avr",
+          user_id: facTmp.id,
+          event_name: "Past Date Probe",
+          purpose: "Security boundary check",
+          date: "2020-01-01",
+          start_time: "10:00",
+          end_time: "11:00",
+          expected_attendees: 5,
+          status: "PENDING",
+          submitted_at: new Date().toISOString(),
+        });
+        facultyPastDateBlocked = Boolean(facPastErr?.message?.includes("LEAD_TIME_VIOLATION"));
+      } finally {
+        await svc.from("reservations").delete().eq("id", facProbeId);
+        await fac.auth.signOut().catch(() => {});
+        await deleteEphemeralUser(svc, ephemeralFacultyId);
+      }
+
+      // Check deactivated user cannot read campus schedule or resources with an existing JWT
+      if (ephemeralStudentId) {
+        await svc.from("profiles").update({ status: "DEACTIVATED" }).eq("id", ephemeralStudentId);
+        const deactSched = await stu.rpc("get_facility_schedule");
+        const deactRes = await stu.from("resources").select("id");
+        deactivatedReadsBlocked =
+          (deactSched.data?.length ?? 0) === 0 && (deactRes.data?.length ?? 0) === 0;
+      }
     }
 
     await stu.auth.signOut();
@@ -114,6 +199,12 @@ async function main() {
       notification_reads_dismissed_ready: !stuReadsDismissed.error,
       student_notif_spoof_blocked: Boolean(notifSpoofAttempt.error),
       student_borrow_notif_spoof_blocked: Boolean(borrowNotifSpoofAttempt.error),
+      student_res_notif_spoof_blocked: Boolean(resNotifSpoofAttempt.error),
+      student_log_spoof_blocked: Boolean(logSpoofAttempt.error),
+      student_req_res_tamper_blocked: Boolean(reqResTamperAttempt.error),
+      non_chmsu_signup_blocked: svc ? nonChmsuSignupBlocked : "SKIPPED",
+      faculty_past_date_blocked: svc ? facultyPastDateBlocked : "SKIPPED",
+      deactivated_reads_blocked: svc && ephemeralStudentId ? deactivatedReadsBlocked : "SKIPPED",
       student_lead_time_trigger: leadTimeStatus,
     };
 
@@ -129,6 +220,12 @@ async function main() {
       report.notification_reads_dismissed_ready &&
       report.student_notif_spoof_blocked &&
       report.student_borrow_notif_spoof_blocked &&
+      report.student_res_notif_spoof_blocked &&
+      report.student_log_spoof_blocked &&
+      report.student_req_res_tamper_blocked &&
+      (report.non_chmsu_signup_blocked === true || report.non_chmsu_signup_blocked === "SKIPPED") &&
+      (report.faculty_past_date_blocked === true || report.faculty_past_date_blocked === "SKIPPED") &&
+      (report.deactivated_reads_blocked === true || report.deactivated_reads_blocked === "SKIPPED") &&
       report.student_lead_time_trigger.startsWith("PASS");
     if (!ok) {
       process.exitCode = 1;
