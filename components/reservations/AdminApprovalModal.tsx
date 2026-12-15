@@ -169,7 +169,7 @@ export function AdminApprovalModal() {
               className="min-h-[44px] sm:min-h-0"
               icon={<CheckCircle size={15} weight="bold" />}
             >
-              {res.resources.length > 0 ? "Complete & Return Stock" : "Mark Completed"}
+              Mark Completed
             </Button>
           )}
 

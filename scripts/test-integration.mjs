@@ -541,6 +541,82 @@ async function testIntegration() {
     assert.equal(remainingRows?.length ?? 0, 0);
     console.log("✓ delete_reservation_tx removed both test reservations");
 
+    if (borrowItem) {
+      const res3Id = `int-res-3-${runTag}`;
+      const res3LogCreate = `int-log-3c-${runTag}`;
+      const res3LogApprove = `int-log-3a-${runTag}`;
+      const res3LogDelete = `int-log-3d-${runTag}`;
+      const res3Notifs = [`int-nu-3-${runTag}`, `int-na-3-${runTag}`, `int-nap-3-${runTag}`];
+      createdIds.reservations.push(res3Id);
+      createdIds.logs.push(res3LogCreate, res3LogApprove, res3LogDelete);
+      createdIds.notifications.push(...res3Notifs);
+
+      const { error: create3Err } = await studentClient.rpc("create_reservation_tx", {
+        p_id: res3Id,
+        p_reservation_code: `US-INT-3-${runTag.slice(-4)}`,
+        p_facility_id: targetFacility.id,
+        p_event_name: "Integration Approved Delete Stock Check",
+        p_purpose: "Verify APPROVED delete restores stock and removes unreturned linked loans",
+        p_date: testDate,
+        p_start_time: "18:00",
+        p_end_time: "19:00",
+        p_expected_attendees: 10,
+        p_submitted_at: submittedAt,
+        p_facility_name: targetFacility.name,
+        p_resources: [{ id: `int-req-3-${runTag}`, resource_id: borrowItem.id, name: borrowItem.name, quantity: 1 }],
+        p_log_id: res3LogCreate,
+        p_user_notif_id: res3Notifs[0],
+        p_admin_notif_id: res3Notifs[1],
+      });
+      if (create3Err) throw new Error(`create_reservation_tx (slot 3) failed: ${create3Err.message}`);
+
+      const { error: approve3Err } = await adminClient.rpc("approve_reservation_tx", {
+        p_reservation_id: res3Id,
+        p_reviewed_at: new Date().toISOString(),
+        p_admin_notes: "Approved for delete stock check",
+        p_log_id: res3LogApprove,
+        p_notif_id: res3Notifs[2],
+      });
+      if (approve3Err) throw new Error(`approve_reservation_tx (slot 3) failed: ${approve3Err.message}`);
+
+      const { data: linked3 } = await adminClient
+        .from("equipment_borrowers")
+        .select("id")
+        .eq("reservation_id", res3Id);
+      assert.equal(linked3?.length, 1, "APPROVED reservation 3 must have 1 linked borrow row");
+      const linked3Id = linked3[0].id;
+      createdIds.borrowers.push(linked3Id);
+
+      const { error: activeDelErr } = await adminClient.rpc("delete_equipment_borrow_tx", {
+        p_borrow_id: linked3Id,
+      });
+      assert.ok(
+        activeDelErr?.message?.includes("VALIDATION_ERROR"),
+        `delete_equipment_borrow_tx must block deleting active loan on APPROVED reservation, got: ${activeDelErr?.message || "success"}`
+      );
+
+      const { error: del3Err } = await adminClient.rpc("delete_reservation_tx", {
+        p_reservation_id: res3Id,
+        p_log_id: res3LogDelete,
+      });
+      if (del3Err) throw new Error(`delete_reservation_tx (slot 3) failed: ${del3Err.message}`);
+
+      const { data: afterDel3Res } = await adminClient
+        .from("resources")
+        .select("available_quantity")
+        .eq("id", borrowItem.id)
+        .single();
+      assert.equal(afterDel3Res?.available_quantity, borrowItem.available_quantity);
+
+      const { data: leftover3 } = await adminClient
+        .from("equipment_borrowers")
+        .select("id")
+        .eq("id", linked3Id);
+      assert.equal(leftover3?.length ?? 0, 0, "Unreturned linked borrow row must be deleted with APPROVED reservation");
+      createdIds.borrowers = createdIds.borrowers.filter((id) => id !== linked3Id);
+      console.log("✓ delete_reservation_tx on APPROVED reservation restored stock once and cleaned up unreturned loan");
+    }
+
     console.log("7. Verifying public.equipment_borrowers RPC lifecycle...");
     if (borrowItem) {
       const borrowId = `int-eb-${runTag}`;

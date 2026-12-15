@@ -108,7 +108,10 @@ interface AppContextType {
     returnProofImage: string,
     returnNotes?: string
   ) => Promise<ActionResult>;
-  fetchEquipmentReturnProof: (borrowId?: string) => Promise<Record<string, string>>;
+  fetchEquipmentReturnProof: (
+    borrowId?: string,
+    onlyPending?: boolean
+  ) => Promise<Record<string, string>>;
   returnEquipmentBorrow: (
     borrowId: string,
     notes?: string,
@@ -773,9 +776,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   };
 
   const fetchEquipmentReturnProof = useCallback(
-    async (borrowId?: string): Promise<Record<string, string>> => {
+    async (borrowId?: string, onlyPending?: boolean): Promise<Record<string, string>> => {
       if (!hasPermission(currentUser.role, "BORROW_CREATE")) return {};
-      return db.fetchEquipmentReturnProofs(borrowId);
+      return db.fetchEquipmentReturnProofs(borrowId, onlyPending);
     },
     [currentUser.role]
   );
@@ -953,16 +956,18 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       );
       setApprovalLogs((prev) => [newLog, ...prev]);
 
-      const [slots, notifs, freshResources] = await Promise.all([
+      const [slots, notifs, freshResources, freshBorrowers] = await Promise.all([
         db.fetchFacilitySchedule(),
         target.userId === currentUser.id
           ? db.fetchNotifications(currentUser.id, currentUser.role)
           : Promise.resolve(null),
         target.resources.length > 0 ? db.fetchResources() : Promise.resolve(null),
+        target.resources.length > 0 ? db.fetchEquipmentBorrowers() : Promise.resolve(null),
       ]);
       setScheduleSlots(slots);
       if (notifs) setNotifications(notifs);
       if (freshResources) setResources(freshResources);
+      if (freshBorrowers) setEquipmentBorrowers(freshBorrowers);
 
       return { success: true };
     } catch (err) {

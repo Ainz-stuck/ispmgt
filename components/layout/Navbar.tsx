@@ -39,7 +39,11 @@ export function Navbar({ isTabletCollapsed = true, onToggleTabletCollapse }: Nav
     setActiveTab,
     unreadNotificationsCount,
     notifications,
+    markNotificationAsRead,
     markAllNotificationsAsRead,
+    openResourcesTab,
+    reservations,
+    setSelectedReservationForReview,
     openBookingModal,
     logout,
   } = useApp();
@@ -109,6 +113,21 @@ export function Navbar({ isTabletCollapsed = true, onToggleTabletCollapse }: Nav
   const handleNavClick = (tabId: NavTab) => {
     setActiveTab(tabId);
     setIsMobileDrawerOpen(false);
+  };
+
+  const handleDropdownNotificationClick = async (notif: (typeof notifications)[number]) => {
+    setIsNotifOpen(false);
+    await markNotificationAsRead(notif.id);
+    if (notif.type === "BORROW_REQUESTED" || notif.type === "BORROW_RETURN_SUBMITTED") {
+      openResourcesTab("borrowed");
+      return;
+    }
+    if (notif.reservationId) {
+      const targetRes = reservations.find((r) => r.id === notif.reservationId);
+      if (targetRes) {
+        setSelectedReservationForReview(targetRes);
+      }
+    }
   };
 
   // Close drawer on escape key
@@ -363,12 +382,14 @@ export function Navbar({ isTabletCollapsed = true, onToggleTabletCollapse }: Nav
 
                   <div className="max-h-72 overflow-y-auto space-y-2">
                     {notifications.slice(0, 5).map((notif) => (
-                      <div
+                      <button
                         key={notif.id}
-                        className={`p-2.5 rounded-xl text-xs border transition-colors ${
+                        type="button"
+                        onClick={() => handleDropdownNotificationClick(notif)}
+                        className={`w-full text-left p-2.5 rounded-xl text-xs border transition-colors cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-[#0F5132] ${
                           notif.read
-                            ? "bg-zinc-50/50 border-zinc-100 text-zinc-600 dark:bg-zinc-800/30 dark:border-zinc-800 dark:text-zinc-400"
-                            : "bg-emerald-50/40 border-emerald-200 text-zinc-900 dark:bg-emerald-950/20 dark:border-emerald-800 dark:text-zinc-200"
+                            ? "bg-zinc-50/50 border-zinc-100 text-zinc-600 hover:bg-zinc-100/70 dark:bg-zinc-800/30 dark:border-zinc-800 dark:text-zinc-400 dark:hover:bg-zinc-800/60"
+                            : "bg-emerald-50/40 border-emerald-200 text-zinc-900 hover:bg-emerald-50/80 dark:bg-emerald-950/20 dark:border-emerald-800 dark:text-zinc-200 dark:hover:bg-emerald-950/40"
                         }`}
                       >
                         <div className="flex items-center justify-between gap-1 font-semibold mb-0.5">
@@ -380,7 +401,7 @@ export function Navbar({ isTabletCollapsed = true, onToggleTabletCollapse }: Nav
                         <p className="text-[11px] leading-relaxed text-zinc-600 dark:text-zinc-300">
                           {notif.message}
                         </p>
-                      </div>
+                      </button>
                     ))}
                   </div>
 

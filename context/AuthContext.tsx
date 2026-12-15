@@ -315,14 +315,24 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       }
 
       if (data.user) {
-        await new Promise((resolve) => setTimeout(resolve, 600));
-        const profile = await fetchProfile(data.user.id);
-        if (profile) {
-          hasLoadedProfileRef.current = true;
-          setCurrentUser(profile);
-          setIsAuthenticated(true);
-          setAuthView("app");
+        let profile: User | null = null;
+        for (const delayMs of [400, 600, 1000]) {
+          await new Promise((resolve) => setTimeout(resolve, delayMs));
+          profile = await fetchProfile(data.user.id);
+          if (profile) break;
         }
+        if (!profile) {
+          await supabase.auth.signOut().catch(() => {});
+          return {
+            success: false,
+            error: "Account created, but profile setup is still finishing. Please sign in again.",
+          };
+        }
+
+        hasLoadedProfileRef.current = true;
+        setCurrentUser(profile);
+        setIsAuthenticated(true);
+        setAuthView("app");
 
         await insertNotification({
           userId: data.user.id,

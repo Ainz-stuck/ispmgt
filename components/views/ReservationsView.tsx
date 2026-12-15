@@ -328,7 +328,7 @@ export function ReservationsView() {
                   </>
                 )}
 
-                {/* Admin Complete & Return Equipment */}
+                {/* Admin Mark Completed */}
                 {isAdmin && res.status === "APPROVED" && (
                   <Button
                     variant="outline"
@@ -338,7 +338,7 @@ export function ReservationsView() {
                     className="min-h-[44px] px-3 text-xs text-indigo-700 border-indigo-300 hover:bg-indigo-50"
                     icon={<CheckCircle size={15} weight="bold" />}
                   >
-                    {res.resources.length > 0 ? "Complete & Return" : "Complete"}
+                    Complete
                   </Button>
                 )}
 
@@ -523,7 +523,7 @@ export function ReservationsView() {
                               </>
                             )}
 
-                            {/* Admin Complete & Return Equipment */}
+                            {/* Admin Mark Completed */}
                             {isAdmin && res.status === "APPROVED" && (
                               <Button
                                 variant="outline"
@@ -531,13 +531,9 @@ export function ReservationsView() {
                                 loading={busyId === res.id}
                                 onClick={() => handleCompleteReservation(res.id)}
                                 className="h-7 text-xs px-2 text-indigo-700 border-indigo-300 hover:bg-indigo-50"
-                                title={
-                                  res.resources.length > 0
-                                    ? "Mark completed and return allocated equipment"
-                                    : "Mark event completed"
-                                }
+                                title="Mark event completed"
                               >
-                                {res.resources.length > 0 ? "Return & Complete" : "Complete"}
+                                Complete
                               </Button>
                             )}
 

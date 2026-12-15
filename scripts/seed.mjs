@@ -3,13 +3,14 @@ import { loadEnvLocal } from "./_env.mjs";
 
 loadEnvLocal();
 
-const supabaseUrl =
-  process.env.NEXT_PUBLIC_SUPABASE_URL || "https://eppnkgfrxmjxdzrzimtw.supabase.co";
+const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
 const serviceRoleKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
+const adminSeedPassword = process.env.SEED_ADMIN_PASSWORD;
+const demoSeedPassword = process.env.SEED_DEMO_PASSWORD || adminSeedPassword;
 
-if (!serviceRoleKey) {
+if (!supabaseUrl || !serviceRoleKey || !adminSeedPassword) {
   console.error(
-    "Missing SUPABASE_SERVICE_ROLE_KEY. Set it in your environment or .env.local before running scripts/seed.mjs."
+    "Missing NEXT_PUBLIC_SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY, or SEED_ADMIN_PASSWORD. Set them in .env.local before running scripts/seed.mjs."
   );
   process.exit(1);
 }
@@ -25,7 +26,7 @@ const MOCK_USERS = [
     firstName: "Alex",
     lastName: "Vance",
     email: "alex.vance@university.edu",
-    password: "password123",
+    password: demoSeedPassword,
     contactNumber: "+1 (555) 234-5678",
     department: "College of Computer Studies",
     role: "STUDENT",
@@ -39,7 +40,7 @@ const MOCK_USERS = [
     firstName: "Evelyn",
     lastName: "Reed",
     email: "e.reed@university.edu",
-    password: "password123",
+    password: demoSeedPassword,
     contactNumber: "+1 (555) 345-6789",
     department: "Department of Electrical Engineering",
     role: "FACULTY",
@@ -53,7 +54,7 @@ const MOCK_USERS = [
     firstName: "CHMSU",
     lastName: "Administrator",
     email: "admin@chmsu.edu.ph",
-    password: "ChmsuAdmin#2026",
+    password: adminSeedPassword,
     contactNumber: "+63 917 000 2026",
     department: "Office of University Facility & Asset Operations",
     role: "ADMINISTRATOR",
@@ -67,7 +68,7 @@ const MOCK_USERS = [
     firstName: "Sarah",
     lastName: "Jenkins",
     email: "sarah.j@university.edu",
-    password: "password123",
+    password: demoSeedPassword,
     contactNumber: "+1 (555) 567-8901",
     department: "College of Engineering",
     role: "STUDENT",
@@ -81,7 +82,7 @@ const MOCK_USERS = [
     firstName: "Arthur",
     lastName: "Pendelton",
     email: "a.pendelton@university.edu",
-    password: "password123",
+    password: demoSeedPassword,
     contactNumber: "+1 (555) 678-9012",
     department: "Department of Performing Arts",
     role: "FACULTY",

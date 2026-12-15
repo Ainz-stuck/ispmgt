@@ -779,7 +779,7 @@ export async function completeReservationRecord(
     timestamp: completedAt.replace("T", " ").substring(0, 16),
     notes:
       reservation.resources.length > 0
-        ? "Event completed and allocated equipment stock returned to inventory."
+        ? "Event marked completed; linked equipment remains in Borrowed Items pending photo return."
         : "Event marked completed by administrator.",
   };
 }
@@ -1281,7 +1281,8 @@ export async function approveEquipmentBorrowRecord(
 }
 
 export async function fetchEquipmentReturnProofs(
-  borrowId?: string
+  borrowId?: string,
+  onlyPending: boolean = false
 ): Promise<Record<string, string>> {
   let query = supabase
     .from("equipment_borrowers")
@@ -1291,7 +1292,10 @@ export async function fetchEquipmentReturnProofs(
   if (borrowId) {
     query = query.eq("id", borrowId);
   } else {
-    query = query.order("created_at", { ascending: false }).limit(300);
+    if (onlyPending) {
+      query = query.eq("status", "RETURN_PENDING");
+    }
+    query = query.order("created_at", { ascending: false }).limit(50);
   }
 
   const { data, error } = await query;

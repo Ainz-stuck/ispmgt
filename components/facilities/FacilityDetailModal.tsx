@@ -77,18 +77,25 @@ export function FacilityDetailModal({
   const [newGuideline, setNewGuideline] = useState("");
 
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const syncedOpenKeyRef = useRef<string | null>(null);
 
-  // Synchronize editForm with the active facility whenever it changes
+  // Reset edit state only on open or facility switch so Realtime refreshes never wipe unsaved edits
   useEffect(() => {
-    if (facility) {
-      setEditForm({ ...facility });
-      setCapacityInput(String(facility.capacity));
-      setIsEditing(false);
-      setSaveNotice(false);
-      setStatusError(null);
-      setSaveError(null);
-      setIsSaving(false);
+    if (!isOpen || !facility) {
+      syncedOpenKeyRef.current = null;
+      return;
     }
+    const openKey = facility.id;
+    if (syncedOpenKeyRef.current === openKey) return;
+    syncedOpenKeyRef.current = openKey;
+
+    setEditForm({ ...facility });
+    setCapacityInput(String(facility.capacity));
+    setIsEditing(false);
+    setSaveNotice(false);
+    setStatusError(null);
+    setSaveError(null);
+    setIsSaving(false);
   }, [facility, isOpen]);
 
   if (!facility) return null;

@@ -728,12 +728,6 @@ CREATE POLICY "Authorized notification inserts"
       )
     )
     OR (
-      type = 'BORROW_REQUESTED'
-      AND user_id IS NULL
-      AND target_role = 'ADMINISTRATOR'
-      AND (SELECT public.is_active_user())
-    )
-    OR (
       type = 'ACCOUNT_SECURITY'
       AND user_id = (SELECT auth.uid())
       AND target_role IS NULL
@@ -1096,8 +1090,6 @@ DECLARE
   v_uid UUID := (SELECT auth.uid());
   v_actor RECORD;
   v_res RECORD;
-  v_req RECORD;
-  v_restored_items INT := 0;
 BEGIN
   IF NOT public.is_admin() THEN
     RAISE EXCEPTION 'FORBIDDEN: Only active Facility Administrators can complete reservations.';
@@ -1125,25 +1117,6 @@ BEGIN
   SET status = 'COMPLETED'
   WHERE id = p_reservation_id;
 
-  IF NOT EXISTS (
-    SELECT 1 FROM public.equipment_borrowers eb WHERE eb.reservation_id = p_reservation_id
-  ) THEN
-    FOR v_req IN
-      SELECT rr.resource_id, SUM(rr.quantity)::INT AS qty
-      FROM public.requested_resources rr
-      WHERE rr.reservation_id = p_reservation_id
-        AND rr.resource_id IS NOT NULL
-        AND rr.quantity > 0
-      GROUP BY rr.resource_id
-      ORDER BY rr.resource_id
-    LOOP
-      UPDATE public.resources
-      SET available_quantity = LEAST(total_quantity, available_quantity + v_req.qty)
-      WHERE id = v_req.resource_id;
-      v_restored_items := v_restored_items + 1;
-    END LOOP;
-  END IF;
-
   INSERT INTO public.approval_logs (
     id, reservation_id, reservation_code, event_name, facility_name,
     actor_name, actor_role, action, timestamp, notes
@@ -1151,7 +1124,6 @@ BEGIN
     p_log_id, v_res.id, v_res.reservation_code, v_res.event_name, v_res.facility_name,
     v_actor.name, v_actor.role, 'COMPLETED', p_completed_at,
     CASE
-      WHEN v_restored_items > 0 THEN 'Event completed and allocated equipment stock returned to inventory.'
       WHEN EXISTS (
         SELECT 1 FROM public.equipment_borrowers eb
         WHERE eb.reservation_id = p_reservation_id AND eb.status IN ('BORROWED', 'RETURN_PENDING')
@@ -1259,7 +1231,6 @@ DECLARE
   v_res RECORD;
   v_restore JSONB := '[]'::jsonb;
   v_req RECORD;
-  v_has_borrow_links BOOLEAN := false;
 BEGIN
   SELECT name, role, status INTO v_actor
   FROM public.profiles
@@ -1281,47 +1252,25 @@ BEGIN
   END IF;
 
   IF v_res.status = 'APPROVED' THEN
-    SELECT EXISTS (
-      SELECT 1 FROM public.equipment_borrowers eb WHERE eb.reservation_id = p_reservation_id
+    SELECT COALESCE(
+      jsonb_agg(jsonb_build_object('resource_id', agg.resource_id, 'qty', agg.qty)),
+      '[]'::jsonb
     )
-    INTO v_has_borrow_links;
+    INTO v_restore
+    FROM (
+      SELECT eb.resource_id, SUM(eb.quantity)::INT AS qty
+      FROM public.equipment_borrowers eb
+      WHERE eb.reservation_id = p_reservation_id
+        AND eb.status IN ('BORROWED', 'RETURN_PENDING')
+        AND eb.resource_id IS NOT NULL
+        AND eb.quantity > 0
+      GROUP BY eb.resource_id
+      ORDER BY eb.resource_id
+    ) AS agg;
 
-    IF v_has_borrow_links THEN
-      SELECT COALESCE(
-        jsonb_agg(jsonb_build_object('resource_id', agg.resource_id, 'qty', agg.qty)),
-        '[]'::jsonb
-      )
-      INTO v_restore
-      FROM (
-        SELECT eb.resource_id, SUM(eb.quantity)::INT AS qty
-        FROM public.equipment_borrowers eb
-        WHERE eb.reservation_id = p_reservation_id
-          AND eb.status IN ('BORROWED', 'RETURN_PENDING')
-          AND eb.resource_id IS NOT NULL
-          AND eb.quantity > 0
-        GROUP BY eb.resource_id
-        ORDER BY eb.resource_id
-      ) AS agg;
-
-      DELETE FROM public.equipment_borrowers
-      WHERE reservation_id = p_reservation_id
-        AND status IN ('BORROWED', 'RETURN_PENDING');
-    ELSE
-      SELECT COALESCE(
-        jsonb_agg(jsonb_build_object('resource_id', agg.resource_id, 'qty', agg.qty)),
-        '[]'::jsonb
-      )
-      INTO v_restore
-      FROM (
-        SELECT rr.resource_id, SUM(rr.quantity)::INT AS qty
-        FROM public.requested_resources rr
-        WHERE rr.reservation_id = p_reservation_id
-          AND rr.resource_id IS NOT NULL
-          AND rr.quantity > 0
-        GROUP BY rr.resource_id
-        ORDER BY rr.resource_id
-      ) AS agg;
-    END IF;
+    DELETE FROM public.equipment_borrowers
+    WHERE reservation_id = p_reservation_id
+      AND status IN ('BORROWED', 'RETURN_PENDING');
   END IF;
 
   DELETE FROM public.reservations
@@ -1863,7 +1812,7 @@ RETURNS TABLE (
   event_name TEXT
 )
 LANGUAGE plpgsql
-SECURITY INVOKER
+SECURITY DEFINER
 SET search_path = ''
 AS $$
 DECLARE
@@ -2262,6 +2211,15 @@ BEGIN
   SELECT * INTO v_row FROM public.equipment_borrowers WHERE id = p_borrow_id FOR UPDATE;
   IF NOT FOUND THEN
     RAISE EXCEPTION 'Unable to delete borrower record (missing permissions or already removed).';
+  END IF;
+
+  IF v_row.reservation_id IS NOT NULL
+     AND v_row.status IN ('BORROWED', 'RETURN_PENDING')
+     AND EXISTS (
+       SELECT 1 FROM public.reservations r
+       WHERE r.id = v_row.reservation_id AND r.status = 'APPROVED'
+     ) THEN
+    RAISE EXCEPTION 'VALIDATION_ERROR: Equipment linked to an active approved reservation must be returned with photo proof or removed by deleting the reservation.';
   END IF;
 
   IF v_row.status IN ('BORROWED', 'RETURN_PENDING') AND public.is_admin() AND v_row.resource_id IS NOT NULL THEN

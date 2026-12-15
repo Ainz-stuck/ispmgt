@@ -316,8 +316,8 @@ export function ResourcesView() {
     : equipmentBorrowers.filter(
         (b) => b.userId === currentUser.id && b.status === "BORROWED"
       ).length;
-  const proofKey = equipmentBorrowers
-    .filter((b) => b.hasReturnProof)
+  const pendingProofKey = equipmentBorrowers
+    .filter((b) => b.hasReturnProof && b.status === "RETURN_PENDING")
     .map((b) => `${b.id}|${b.returnSubmittedAt || ""}`)
     .join(",");
   const selectedSavedProof = returnProofModalRecord?.hasReturnProof
@@ -325,24 +325,24 @@ export function ResourcesView() {
     : undefined;
 
   useEffect(() => {
-    if (resourcesSection !== "borrowed") return;
+    if (resourcesSection !== "borrowed" || !pendingProofKey) return;
     let active = true;
-    fetchEquipmentReturnProof()
+    fetchEquipmentReturnProof(undefined, true)
       .then((map) => {
         if (!active) return;
-        const nextVersions: Record<string, string> = {};
-        for (const entry of proofKey ? proofKey.split(",") : []) {
+        const nextVersions = { ...proofVersionsRef.current };
+        for (const entry of pendingProofKey.split(",")) {
           const [id, submittedAt] = entry.split("|");
           if (id) nextVersions[id] = submittedAt || "";
         }
         proofVersionsRef.current = nextVersions;
-        setProofImages(map);
+        setProofImages((prev) => ({ ...prev, ...map }));
       })
       .catch(() => {});
     return () => {
       active = false;
     };
-  }, [resourcesSection, proofKey, fetchEquipmentReturnProof]);
+  }, [resourcesSection, pendingProofKey, fetchEquipmentReturnProof]);
 
   const openProofModalForLoan = async (record: EquipmentBorrowRecord) => {
     const version = record.returnSubmittedAt || "";
@@ -881,13 +881,22 @@ export function ResourcesView() {
                           className="w-full h-full object-cover"
                         />
                       ) : (
-                        <div className="w-full h-full flex items-center justify-center text-xs text-zinc-400">
-                          Loading return photo...
+                        <div className="w-full h-full flex flex-col items-center justify-center gap-1.5 text-xs text-zinc-500">
+                          <ImageIcon size={24} className="text-zinc-400" />
+                          <span>
+                            {item.status === "RETURN_PENDING"
+                              ? "Loading return photo..."
+                              : loadingProofId === item.id
+                              ? "Loading..."
+                              : "Click to view return photo"}
+                          </span>
                         </div>
                       )}
-                      <span className="absolute bottom-2 right-2 px-2 py-0.5 rounded bg-black/70 text-white text-[10px] font-semibold">
-                        Click to Enlarge
-                      </span>
+                      {photoSrc && (
+                        <span className="absolute bottom-2 right-2 px-2 py-0.5 rounded bg-black/70 text-white text-[10px] font-semibold">
+                          Click to Enlarge
+                        </span>
+                      )}
                     </button>
 
                     <div className="p-4 space-y-2.5 text-xs flex-1 flex flex-col justify-between">
