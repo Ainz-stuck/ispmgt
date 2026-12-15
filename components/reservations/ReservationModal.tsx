@@ -299,11 +299,14 @@ export function ReservationModal() {
       if (qty > 0) {
         const item = resources.find((r) => r.id === resId);
         if (item && item.condition !== "UNDER_REPAIR") {
-          resourceList.push({
-            resourceId: resId,
-            name: item.name,
-            quantity: Math.min(qty, item.availableQuantity),
-          });
+          const clampedQty = Math.min(qty, item.availableQuantity);
+          if (clampedQty > 0) {
+            resourceList.push({
+              resourceId: resId,
+              name: item.name,
+              quantity: clampedQty,
+            });
+          }
         }
       }
     });
@@ -889,22 +892,29 @@ export function ReservationModal() {
               <span className="text-zinc-400 block">Allocated Resources:</span>
               {resourceWarningBanner}
               <div className="flex flex-wrap gap-2">
-                {Object.entries(requestedResources).some(([, qty]) => qty > 0) ? (
-                  Object.entries(requestedResources).map(([resId, qty]) => {
-                    if (qty <= 0) return null;
-                    const r = resources.find((item) => item.id === resId);
-                    return (
+                {(() => {
+                  const activeEntries = Object.entries(requestedResources)
+                    .map(([resId, qty]) => {
+                      const r = resources.find((item) => item.id === resId);
+                      if (!r || r.condition === "UNDER_REPAIR") return null;
+                      const clampedQty = Math.min(qty, r.availableQuantity);
+                      return clampedQty > 0 ? { id: resId, name: r.name, qty: clampedQty } : null;
+                    })
+                    .filter((e): e is { id: string; name: string; qty: number } => e !== null);
+
+                  return activeEntries.length > 0 ? (
+                    activeEntries.map((entry) => (
                       <span
-                        key={resId}
+                        key={entry.id}
                         className="px-2 py-0.5 bg-white dark:bg-zinc-800 rounded border border-emerald-300 dark:border-emerald-700 text-emerald-900 dark:text-emerald-300 font-medium text-[11px]"
                       >
-                        {r?.name}: {qty}
+                        {entry.name}: {entry.qty}
                       </span>
-                    );
-                  })
-                ) : (
-                  <span className="text-zinc-400 italic">No extra resources requested.</span>
-                )}
+                    ))
+                  ) : (
+                    <span className="text-zinc-400 italic">No extra resources requested.</span>
+                  );
+                })()}
               </div>
             </div>
           </div>

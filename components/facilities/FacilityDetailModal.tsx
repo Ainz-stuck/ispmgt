@@ -250,7 +250,13 @@ export function FacilityDetailModal({
                 <Button
                   variant="secondary"
                   size="sm"
-                  onClick={() => setIsEditing(true)}
+                  onClick={() => {
+                    setEditForm({ ...facility });
+                    setCapacityInput(String(facility.capacity));
+                    setSaveError(null);
+                    setSaveNotice(false);
+                    setIsEditing(true);
+                  }}
                   icon={<PencilSimple size={15} weight="bold" className="text-amber-600 dark:text-amber-400" />}
                   className="border-amber-300 dark:border-amber-700/60 hover:bg-yellow-50 dark:hover:bg-yellow-950/30 text-zinc-900 dark:text-zinc-100 min-h-[40px]"
                 >
