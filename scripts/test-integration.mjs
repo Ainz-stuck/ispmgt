@@ -263,6 +263,49 @@ async function testIntegration() {
     );
     console.log("✓ Overlap trigger rejected duplicate slot with SCHEDULE_CONFLICT");
 
+    const raceIds = [`int-race-a-${runTag}`, `int-race-b-${runTag}`];
+    createdIds.reservations.push(...raceIds);
+    createdIds.logs.push(`int-log-ra-${runTag}`, `int-log-rb-${runTag}`);
+    createdIds.notifications.push(
+      `int-nu-ra-${runTag}`,
+      `int-na-ra-${runTag}`,
+      `int-nu-rb-${runTag}`,
+      `int-na-rb-${runTag}`
+    );
+    const raceResults = await Promise.all(
+      raceIds.map((raceId, idx) => {
+        const tag = idx === 0 ? "ra" : "rb";
+        return studentClient.rpc("create_reservation_tx", {
+          p_id: raceId,
+          p_reservation_code: `US-INT-R${idx}-${runTag.slice(-4)}`,
+          p_facility_id: targetFacility.id,
+          p_event_name: `Concurrent Race Test ${idx + 1}`,
+          p_purpose: "Verify advisory lock serializes simultaneous bookings",
+          p_date: testDate,
+          p_start_time: "18:00",
+          p_end_time: "19:00",
+          p_expected_attendees: 5,
+          p_submitted_at: submittedAt,
+          p_facility_name: targetFacility.name,
+          p_resources: [],
+          p_log_id: `int-log-${tag}-${runTag}`,
+          p_user_notif_id: `int-nu-${tag}-${runTag}`,
+          p_admin_notif_id: `int-na-${tag}-${runTag}`,
+        });
+      })
+    );
+    const raceSuccesses = raceResults.filter((r) => !r.error);
+    const raceConflicts = raceResults.filter((r) => r.error?.message?.includes("SCHEDULE_CONFLICT"));
+    assert.equal(raceSuccesses.length, 1, `Expected 1 concurrent booking to win, got ${raceSuccesses.length}`);
+    assert.equal(raceConflicts.length, 1, `Expected 1 concurrent booking to fail with SCHEDULE_CONFLICT, got ${raceConflicts.length}`);
+    const winnerId = raceIds[raceResults.findIndex((r) => !r.error)];
+    const { error: raceDelErr } = await studentClient.rpc("delete_reservation_tx", {
+      p_reservation_id: winnerId,
+      p_log_id: null,
+    });
+    if (raceDelErr) throw new Error(`Cleanup of concurrent test reservation failed: ${raceDelErr.message}`);
+    console.log("✓ Concurrent double-booking race blocked by advisory lock (1 won, 1 SCHEDULE_CONFLICT)");
+
     console.log(`4. Signing in as Admin (${adminEmail}) and approving reservation 1...`);
     const { error: adminAuthErr } = await adminClient.auth.signInWithPassword({
       email: adminEmail,

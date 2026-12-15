@@ -1,7 +1,9 @@
 "use client";
 
-import React, { useEffect } from "react";
+import React, { useEffect, useId, useRef } from "react";
 import { WarningCircle, X } from "@phosphor-icons/react";
+
+const openModalStack: symbol[] = [];
 
 interface ModalProps {
   isOpen: boolean;
@@ -26,23 +28,33 @@ export function Modal({
   error,
   onDismissError,
 }: ModalProps) {
+  const titleId = useId();
+  const onCloseRef = useRef(onClose);
   useEffect(() => {
+    onCloseRef.current = onClose;
+  }, [onClose]);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    const modalToken = Symbol("modal");
+    openModalStack.push(modalToken);
+    document.body.style.overflow = "hidden";
+
     const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape" && isOpen) {
-        onClose();
+      if (e.key === "Escape" && openModalStack[openModalStack.length - 1] === modalToken) {
+        onCloseRef.current();
       }
     };
-    if (isOpen) {
-      document.body.style.overflow = "hidden";
-      window.addEventListener("keydown", handleKeyDown);
-    } else {
-      document.body.style.overflow = "unset";
-    }
+    window.addEventListener("keydown", handleKeyDown);
     return () => {
-      document.body.style.overflow = "unset";
+      const idx = openModalStack.lastIndexOf(modalToken);
+      if (idx !== -1) openModalStack.splice(idx, 1);
+      if (openModalStack.length === 0) {
+        document.body.style.overflow = "";
+      }
       window.removeEventListener("keydown", handleKeyDown);
     };
-  }, [isOpen, onClose]);
+  }, [isOpen]);
 
   if (!isOpen) return null;
 
@@ -70,7 +82,7 @@ export function Modal({
         className={`relative w-full ${maxWidthClasses[maxWidth]} bg-white dark:bg-zinc-900 rounded-t-[2rem] sm:rounded-2xl shadow-2xl border-t sm:border border-zinc-200 dark:border-zinc-800 overflow-hidden transform transition-all my-0 sm:my-8 z-10 flex flex-col max-h-[92vh] sm:max-h-[90vh] animate-sheet-up sm:animate-none`}
         role="dialog"
         aria-modal="true"
-        aria-labelledby="modal-title"
+        aria-labelledby={titleId}
       >
         {/* Mobile Pull Handle Indicator */}
         <div className="sm:hidden w-12 h-1.5 rounded-full bg-zinc-300 dark:bg-zinc-700 mx-auto mt-2.5 mb-1 shrink-0" />
@@ -79,7 +91,7 @@ export function Modal({
         <div className="px-4 sm:px-6 py-3.5 sm:py-4 border-b border-zinc-100 dark:border-zinc-800 flex items-center justify-between shrink-0 bg-zinc-50/50 dark:bg-zinc-900/50">
           <div className="min-w-0 flex-1 pr-2">
             <h3
-              id="modal-title"
+              id={titleId}
               className="text-base sm:text-lg font-semibold text-zinc-900 dark:text-zinc-50 truncate"
             >
               {title}
