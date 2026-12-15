@@ -178,6 +178,9 @@ interface AppContextType {
   // Navigation & Modals
   activeTab: NavTab;
   setActiveTab: (tab: NavTab) => void;
+  resourcesSection: "inventory" | "borrowed";
+  setResourcesSection: (section: "inventory" | "borrowed") => void;
+  openResourcesTab: (section?: "inventory" | "borrowed") => void;
   selectedFacilityId: FacilityId | null;
   setSelectedFacilityId: (id: FacilityId | null) => void;
   isBookingModalOpen: boolean;
@@ -229,6 +232,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     return "dashboard";
   });
   const [selectedFacilityId, setSelectedFacilityId] = useState<FacilityId | null>(null);
+  const [resourcesSection, setResourcesSection] = useState<"inventory" | "borrowed">("inventory");
   const [isBookingModalOpen, setIsBookingModalOpen] = useState<boolean>(false);
   const [editingReservation, setEditingReservation] = useState<Reservation | null>(null);
   const [preselectedFacilityId, setPreselectedFacilityId] = useState<FacilityId | null>(null);
@@ -258,6 +262,14 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       }
     },
     [currentUser.role, auth.isAuthenticated]
+  );
+
+  const openResourcesTab = useCallback(
+    (section: "inventory" | "borrowed" = "inventory") => {
+      setResourcesSection(section);
+      setActiveTab("resources");
+    },
+    [setActiveTab]
   );
 
   // Enforce RBAC on activeTab when user authenticates or changes role
@@ -1153,8 +1165,12 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       if (newLog) setApprovalLogs((prev) => [newLog, ...prev]);
 
       if (target.status === "APPROVED" && target.resources.length > 0) {
-        const freshResources = await db.fetchResources();
+        const [freshResources, freshBorrowers] = await Promise.all([
+          db.fetchResources(),
+          db.fetchEquipmentBorrowers(),
+        ]);
         setResources(freshResources);
+        setEquipmentBorrowers(freshBorrowers);
       }
 
       return { success: true };
@@ -1305,6 +1321,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         unreadNotificationsCount,
         activeTab,
         setActiveTab,
+        resourcesSection,
+        setResourcesSection,
+        openResourcesTab,
         selectedFacilityId,
         setSelectedFacilityId,
         isBookingModalOpen,

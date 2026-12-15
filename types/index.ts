@@ -81,6 +81,9 @@ export interface EquipmentBorrowRecord {
   returnProofImage?: string;
   returnSubmittedAt?: string;
   returnNotes?: string;
+  reservationId?: string;
+  reservationCode?: string;
+  eventName?: string;
   createdAt: string;
 }
 
@@ -145,6 +148,8 @@ export type NotificationType =
   | "RESERVATION_SUBMITTED"
   | "RESERVATION_APPROVED"
   | "RESERVATION_REJECTED"
+  | "BORROW_REQUESTED"
+  | "BORROW_RETURN_SUBMITTED"
   | "SCHEDULE_REMINDER"
   | "FACILITY_UPDATE"
   | "ACCOUNT_SECURITY";

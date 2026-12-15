@@ -394,6 +394,26 @@ async function testIntegration() {
         .eq("id", borrowItem.id)
         .single();
       assert.equal(deductedRes?.available_quantity, borrowItem.available_quantity - 1);
+
+      const { data: linkedRows, error: linkedErr } = await adminClient
+        .from("equipment_borrowers")
+        .select("id, borrow_code, status, quantity, reservation_id, reservation_code, event_name")
+        .eq("reservation_id", res1Id)
+        .eq("resource_id", borrowItem.id);
+      if (linkedErr) throw new Error(`linked equipment_borrowers query failed: ${linkedErr.message}`);
+      assert.equal(linkedRows?.length, 1, "approve_reservation_tx must create a linked Borrowed Items row");
+      assert.equal(linkedRows[0].status, "BORROWED");
+      assert.equal(linkedRows[0].quantity, 1);
+      assert.ok(linkedRows[0].reservation_code, "linked row must preserve reservation_code");
+      assert.ok(linkedRows[0].event_name, "linked row must preserve event_name");
+      createdIds.borrowers.push(linkedRows[0].id);
+
+      const { data: stuBorrows, error: stuBorrowsErr } = await studentClient.rpc("get_equipment_borrowers");
+      if (stuBorrowsErr) throw new Error(`student get_equipment_borrowers failed: ${stuBorrowsErr.message}`);
+      assert.ok(
+        (stuBorrows || []).some((row) => row.id === linkedRows[0].id && row.reservation_code === linkedRows[0].reservation_code),
+        "student get_equipment_borrowers must include reservation-linked borrowed row"
+      );
     }
 
     const { error: completeErr } = await adminClient.rpc("complete_reservation_tx", {
@@ -408,7 +428,44 @@ async function testIntegration() {
       .eq("id", res1Id)
       .single();
     assert.equal(completedRow?.status, "COMPLETED");
-    if (borrowItem) {
+    if (borrowItem && createdIds.borrowers[0]) {
+      const linkedBorrowId = createdIds.borrowers[0];
+      const { data: afterCompleteRes } = await adminClient
+        .from("resources")
+        .select("available_quantity")
+        .eq("id", borrowItem.id)
+        .single();
+      assert.equal(
+        afterCompleteRes?.available_quantity,
+        borrowItem.available_quantity - 1,
+        "complete_reservation_tx must not double-restore stock tracked in equipment_borrowers"
+      );
+
+      const sampleResPhoto =
+        "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==";
+      const { error: resProofErr } = await studentClient.rpc("submit_equipment_return_proof_tx", {
+        p_borrow_id: linkedBorrowId,
+        p_return_proof_image: sampleResPhoto,
+        p_return_notes: "Reservation equipment returned with photo proof",
+      });
+      if (resProofErr) throw new Error(`submit_equipment_return_proof_tx (reservation link) failed: ${resProofErr.message}`);
+
+      const { data: retNotifs } = await adminClient
+        .from("notifications")
+        .select("id, type, target_role, read")
+        .eq("type", "BORROW_RETURN_SUBMITTED")
+        .eq("target_role", "ADMINISTRATOR")
+        .eq("read", false)
+        .ilike("message", `%${borrowItem.name}%`);
+      assert.ok((retNotifs?.length ?? 0) >= 1, "BORROW_RETURN_SUBMITTED admin notification expected");
+      createdIds.notifications.push(...retNotifs.map((n) => n.id));
+
+      const { error: resReturnErr } = await adminClient.rpc("return_equipment_borrow_tx", {
+        p_borrow_id: linkedBorrowId,
+        p_notes: "Verified return for reservation equipment",
+      });
+      if (resReturnErr) throw new Error(`return_equipment_borrow_tx (reservation link) failed: ${resReturnErr.message}`);
+
       const { data: restoredRes } = await adminClient
         .from("resources")
         .select("available_quantity")
@@ -416,7 +473,7 @@ async function testIntegration() {
         .single();
       assert.equal(restoredRes?.available_quantity, borrowItem.available_quantity);
     }
-    console.log("✓ complete_reservation_tx transitioned status to COMPLETED and restored stock");
+    console.log("✓ complete_reservation_tx transitioned status to COMPLETED and linked equipment restored ONCE on photo return");
 
     const { error: stuDelCompletedErr } = await studentClient.rpc("delete_reservation_tx", {
       p_reservation_id: res1Id,
@@ -462,7 +519,12 @@ async function testIntegration() {
       .eq("id", res2Id)
       .single();
     assert.equal(rejectedRow?.status, "REJECTED");
-    console.log("✓ reject_reservation_tx transitioned status to REJECTED");
+    const { data: rejLinkedBorrows } = await adminClient
+      .from("equipment_borrowers")
+      .select("id")
+      .eq("reservation_id", res2Id);
+    assert.equal(rejLinkedBorrows?.length ?? 0, 0, "Rejected reservations must never create Borrowed Items rows");
+    console.log("✓ reject_reservation_tx transitioned status to REJECTED (no Borrowed Items created)");
 
     console.log("6. Deleting both test reservations via delete_reservation_tx...");
     for (const [idx, id] of [res1Id, res2Id].entries()) {
@@ -499,6 +561,16 @@ async function testIntegration() {
         p_notes: "",
       });
       if (ebCreateErr) throw new Error(`create_equipment_borrow_tx failed: ${ebCreateErr.message}`);
+
+      const { data: borrowReqNotifs } = await adminClient
+        .from("notifications")
+        .select("id, type, target_role, read")
+        .eq("type", "BORROW_REQUESTED")
+        .eq("target_role", "ADMINISTRATOR")
+        .eq("read", false)
+        .ilike("message", `%${borrowItem.name}%`);
+      assert.ok((borrowReqNotifs?.length ?? 0) >= 1, "BORROW_REQUESTED admin notification expected");
+      createdIds.notifications.push(...borrowReqNotifs.map((n) => n.id));
 
       const { error: ebApproveErr } = await adminClient.rpc("approve_equipment_borrow_tx", {
         p_borrow_id: borrowId,
@@ -544,6 +616,16 @@ async function testIntegration() {
         p_return_notes: "Returned clean in integration test",
       });
       if (ebProofErr) throw new Error(`submit_equipment_return_proof_tx failed: ${ebProofErr.message}`);
+
+      const { data: borrowRetNotifs } = await adminClient
+        .from("notifications")
+        .select("id, type, target_role, read")
+        .eq("type", "BORROW_RETURN_SUBMITTED")
+        .eq("target_role", "ADMINISTRATOR")
+        .eq("read", false)
+        .ilike("message", `%EB-INT-${runTag.slice(-4)}%`);
+      assert.ok((borrowRetNotifs?.length ?? 0) >= 1, "BORROW_RETURN_SUBMITTED admin notification expected");
+      createdIds.notifications.push(...borrowRetNotifs.map((n) => n.id));
 
       const { data: pendingProofRow } = await adminClient
         .from("equipment_borrowers")
@@ -627,14 +709,23 @@ async function testIntegration() {
       });
       if (ebRejDelErr) throw new Error(`delete_equipment_borrow_tx (reject) failed: ${ebRejDelErr.message}`);
 
-      createdIds.borrowers.length = 0;
-      console.log("✓ public.equipment_borrowers approve/return + reject lifecycles passed");
+      createdIds.borrowers = createdIds.borrowers.filter(
+        (id) => id !== borrowId && id !== rejectBorrowId
+      );
+      console.log("✓ public.equipment_borrowers approve/return + reject + admin notifications passed");
     }
 
     console.log("\n>>> ALL SUPABASE INTEGRATION & RPC TESTS PASSED PERFECTLY! <<<");
   } finally {
     for (const borrowId of createdIds.borrowers) {
-      await adminClient.rpc("delete_equipment_borrow_tx", { p_borrow_id: borrowId }).catch(() => {});
+      try {
+        await adminClient.rpc("delete_equipment_borrow_tx", { p_borrow_id: borrowId });
+      } catch {}
+    }
+    if (createdIds.notifications.length) {
+      try {
+        await adminClient.from("notifications").delete().in("id", createdIds.notifications);
+      } catch {}
     }
     await studentClient.auth.signOut().catch(() => {});
     await adminClient.auth.signOut().catch(() => {});

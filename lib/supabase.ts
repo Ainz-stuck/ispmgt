@@ -243,6 +243,9 @@ export interface Database {
           return_proof_image: string | null;
           return_submitted_at: string | null;
           return_notes: string | null;
+          reservation_id: string | null;
+          reservation_code: string | null;
+          event_name: string | null;
         };
         Insert: {
           id: string;
@@ -267,6 +270,9 @@ export interface Database {
           return_proof_image?: string | null;
           return_submitted_at?: string | null;
           return_notes?: string | null;
+          reservation_id?: string | null;
+          reservation_code?: string | null;
+          event_name?: string | null;
         };
         Update: {
           status?: string;
@@ -277,6 +283,9 @@ export interface Database {
           return_proof_image?: string | null;
           return_submitted_at?: string | null;
           return_notes?: string | null;
+          reservation_id?: string | null;
+          reservation_code?: string | null;
+          event_name?: string | null;
         };
         Relationships: [];
       };
@@ -438,6 +447,9 @@ export interface Database {
           has_return_proof: boolean;
           return_submitted_at: string | null;
           return_notes: string | null;
+          reservation_id: string | null;
+          reservation_code: string | null;
+          event_name: string | null;
         }[];
       };
       create_equipment_borrow_tx: {

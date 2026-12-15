@@ -1214,6 +1214,9 @@ function mapBorrowRow(row: BorrowRow): EquipmentBorrowRecord {
       ? row.return_submitted_at.replace("T", " ").substring(0, 16)
       : undefined,
     returnNotes: row.return_notes || undefined,
+    reservationId: row.reservation_id || undefined,
+    reservationCode: row.reservation_code || undefined,
+    eventName: row.event_name || undefined,
     createdAt: row.created_at.replace("T", " ").substring(0, 16),
   };
 }

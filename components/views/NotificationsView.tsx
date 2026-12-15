@@ -14,6 +14,8 @@ import {
   Check,
   ShieldCheck,
   Trash,
+  Package,
+  Camera,
 } from "@phosphor-icons/react";
 
 export function NotificationsView() {
@@ -26,6 +28,7 @@ export function NotificationsView() {
     unreadNotificationsCount,
     setSelectedReservationForReview,
     reservations,
+    openResourcesTab,
   } = useApp();
 
   const [activeFilter, setActiveFilter] = useState<string>("ALL");
@@ -69,6 +72,10 @@ export function NotificationsView() {
         return <XCircle size={18} weight="fill" className="text-rose-600" />;
       case "RESERVATION_SUBMITTED":
         return <Clock size={18} weight="fill" className="text-blue-600" />;
+      case "BORROW_REQUESTED":
+        return <Package size={18} weight="fill" className="text-amber-600" />;
+      case "BORROW_RETURN_SUBMITTED":
+        return <Camera size={18} weight="fill" className="text-violet-600" />;
       case "SCHEDULE_REMINDER":
         return <Clock size={18} weight="fill" className="text-amber-600" />;
       case "FACILITY_UPDATE":
@@ -82,6 +89,10 @@ export function NotificationsView() {
 
   const handleNotificationClick = async (notif: SystemNotification) => {
     await markNotificationAsRead(notif.id);
+    if (notif.type === "BORROW_REQUESTED" || notif.type === "BORROW_RETURN_SUBMITTED") {
+      openResourcesTab("borrowed");
+      return;
+    }
     if (notif.reservationId) {
       const targetRes = reservations.find((r) => r.id === notif.reservationId);
       if (targetRes) {
@@ -147,6 +158,8 @@ export function NotificationsView() {
           { id: "RESERVATION_APPROVED", label: "Approvals" },
           { id: "RESERVATION_SUBMITTED", label: "Submissions" },
           { id: "RESERVATION_REJECTED", label: "Rejections" },
+          { id: "BORROW_REQUESTED", label: "Borrow Requests" },
+          { id: "BORROW_RETURN_SUBMITTED", label: "Return Proofs" },
           { id: "FACILITY_UPDATE", label: "Facility Notices" },
         ].map((tab) => (
           <button
@@ -220,6 +233,11 @@ export function NotificationsView() {
                   {notif.reservationId && (
                     <span className="inline-block text-[11px] text-[#0F5132] dark:text-emerald-400 font-semibold hover:underline pt-0.5">
                       View Reservation Details →
+                    </span>
+                  )}
+                  {(notif.type === "BORROW_REQUESTED" || notif.type === "BORROW_RETURN_SUBMITTED") && (
+                    <span className="inline-block text-[11px] text-[#0F5132] dark:text-emerald-400 font-semibold hover:underline pt-0.5">
+                      Open Borrowed Items →
                     </span>
                   )}
                 </div>

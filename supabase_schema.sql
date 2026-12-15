@@ -675,11 +675,21 @@ CREATE TABLE IF NOT EXISTS public.notifications (
   message TEXT NOT NULL DEFAULT '',
   type TEXT NOT NULL CHECK (type IN (
     'RESERVATION_SUBMITTED','RESERVATION_APPROVED','RESERVATION_REJECTED',
+    'BORROW_REQUESTED','BORROW_RETURN_SUBMITTED',
     'SCHEDULE_REMINDER','FACILITY_UPDATE','ACCOUNT_SECURITY'
   )),
   timestamp TIMESTAMPTZ NOT NULL DEFAULT now(),
   read BOOLEAN NOT NULL DEFAULT false,
   reservation_id TEXT
+);
+
+ALTER TABLE public.notifications DROP CONSTRAINT IF EXISTS notifications_type_check;
+ALTER TABLE public.notifications ADD CONSTRAINT notifications_type_check CHECK (
+  type IN (
+    'RESERVATION_SUBMITTED','RESERVATION_APPROVED','RESERVATION_REJECTED',
+    'BORROW_REQUESTED','BORROW_RETURN_SUBMITTED',
+    'SCHEDULE_REMINDER','FACILITY_UPDATE','ACCOUNT_SECURITY'
+  )
 );
 
 ALTER TABLE public.notifications ENABLE ROW LEVEL SECURITY;
@@ -716,6 +726,12 @@ CREATE POLICY "Authorized notification inserts"
           WHERE r.id = reservation_id AND r.user_id = (SELECT auth.uid())
         )
       )
+    )
+    OR (
+      type = 'BORROW_REQUESTED'
+      AND user_id IS NULL
+      AND target_role = 'ADMINISTRATOR'
+      AND (SELECT public.is_active_user())
     )
     OR (
       type = 'ACCOUNT_SECURITY'
@@ -887,10 +903,16 @@ BEGIN
   FROM public.profiles
   WHERE id = v_uid;
 
-  SELECT r.id, r.reservation_code, r.event_name, r.user_id, r.date, r.status, f.name AS facility_name
+  SELECT r.id, r.reservation_code, r.event_name, r.user_id, r.date, r.status,
+         f.name AS facility_name,
+         COALESCE(p.name, 'Campus Requester') AS user_name,
+         COALESCE(p.role, 'STUDENT') AS user_role,
+         COALESCE(p.department, '') AS department,
+         COALESCE(p.student_or_employee_id, '') AS borrower_id_number
   INTO v_res
   FROM public.reservations r
   JOIN public.facilities f ON f.id = r.facility_id
+  LEFT JOIN public.profiles p ON p.id = r.user_id
   WHERE r.id = p_reservation_id
   FOR UPDATE OF r;
 
@@ -938,6 +960,41 @@ BEGIN
     UPDATE public.resources
     SET available_quantity = available_quantity - v_req.qty
     WHERE id = v_req.resource_id;
+
+    INSERT INTO public.equipment_borrowers (
+      id, borrow_code, user_id, borrower_name, borrower_type, borrower_id_number,
+      department, resource_id, resource_name, quantity, purpose, borrow_date,
+      due_date, status, approved_by, borrowed_at, notes,
+      reservation_id, reservation_code, event_name
+    ) VALUES (
+      'eb-' || replace(pg_catalog.gen_random_uuid()::TEXT, '-', ''),
+      v_res.reservation_code || '-' || upper(substr(md5(v_res.id || ':' || v_req.resource_id), 1, 6)),
+      v_res.user_id,
+      v_res.user_name,
+      CASE
+        WHEN v_res.user_role = 'FACULTY' THEN 'FACULTY'
+        WHEN v_res.user_role = 'ADMINISTRATOR' THEN 'STAFF'
+        ELSE 'STUDENT'
+      END,
+      v_res.borrower_id_number,
+      COALESCE(v_res.department, ''),
+      v_inv.id,
+      v_inv.name,
+      v_req.qty,
+      'Event: ' || v_res.event_name || ' (' || v_res.facility_name || ')',
+      v_res.date,
+      v_res.date,
+      'BORROWED',
+      v_actor.name,
+      p_reviewed_at,
+      'Linked to approved reservation ' || v_res.reservation_code,
+      v_res.id,
+      v_res.reservation_code,
+      v_res.event_name
+    )
+    ON CONFLICT (reservation_id, resource_id)
+      WHERE reservation_id IS NOT NULL AND resource_id IS NOT NULL
+    DO NOTHING;
   END LOOP;
 
   INSERT INTO public.approval_logs (
@@ -1068,20 +1125,24 @@ BEGIN
   SET status = 'COMPLETED'
   WHERE id = p_reservation_id;
 
-  FOR v_req IN
-    SELECT rr.resource_id, SUM(rr.quantity)::INT AS qty
-    FROM public.requested_resources rr
-    WHERE rr.reservation_id = p_reservation_id
-      AND rr.resource_id IS NOT NULL
-      AND rr.quantity > 0
-    GROUP BY rr.resource_id
-    ORDER BY rr.resource_id
-  LOOP
-    UPDATE public.resources
-    SET available_quantity = LEAST(total_quantity, available_quantity + v_req.qty)
-    WHERE id = v_req.resource_id;
-    v_restored_items := v_restored_items + 1;
-  END LOOP;
+  IF NOT EXISTS (
+    SELECT 1 FROM public.equipment_borrowers eb WHERE eb.reservation_id = p_reservation_id
+  ) THEN
+    FOR v_req IN
+      SELECT rr.resource_id, SUM(rr.quantity)::INT AS qty
+      FROM public.requested_resources rr
+      WHERE rr.reservation_id = p_reservation_id
+        AND rr.resource_id IS NOT NULL
+        AND rr.quantity > 0
+      GROUP BY rr.resource_id
+      ORDER BY rr.resource_id
+    LOOP
+      UPDATE public.resources
+      SET available_quantity = LEAST(total_quantity, available_quantity + v_req.qty)
+      WHERE id = v_req.resource_id;
+      v_restored_items := v_restored_items + 1;
+    END LOOP;
+  END IF;
 
   INSERT INTO public.approval_logs (
     id, reservation_id, reservation_code, event_name, facility_name,
@@ -1091,6 +1152,10 @@ BEGIN
     v_actor.name, v_actor.role, 'COMPLETED', p_completed_at,
     CASE
       WHEN v_restored_items > 0 THEN 'Event completed and allocated equipment stock returned to inventory.'
+      WHEN EXISTS (
+        SELECT 1 FROM public.equipment_borrowers eb
+        WHERE eb.reservation_id = p_reservation_id AND eb.status IN ('BORROWED', 'RETURN_PENDING')
+      ) THEN 'Event marked completed; linked equipment remains in Borrowed Items pending photo return.'
       ELSE 'Event marked completed by administrator.'
     END
   );
@@ -1194,6 +1259,7 @@ DECLARE
   v_res RECORD;
   v_restore JSONB := '[]'::jsonb;
   v_req RECORD;
+  v_has_borrow_links BOOLEAN := false;
 BEGIN
   SELECT name, role, status INTO v_actor
   FROM public.profiles
@@ -1215,20 +1281,47 @@ BEGIN
   END IF;
 
   IF v_res.status = 'APPROVED' THEN
-    SELECT COALESCE(
-      jsonb_agg(jsonb_build_object('resource_id', agg.resource_id, 'qty', agg.qty)),
-      '[]'::jsonb
+    SELECT EXISTS (
+      SELECT 1 FROM public.equipment_borrowers eb WHERE eb.reservation_id = p_reservation_id
     )
-    INTO v_restore
-    FROM (
-      SELECT rr.resource_id, SUM(rr.quantity)::INT AS qty
-      FROM public.requested_resources rr
-      WHERE rr.reservation_id = p_reservation_id
-        AND rr.resource_id IS NOT NULL
-        AND rr.quantity > 0
-      GROUP BY rr.resource_id
-      ORDER BY rr.resource_id
-    ) AS agg;
+    INTO v_has_borrow_links;
+
+    IF v_has_borrow_links THEN
+      SELECT COALESCE(
+        jsonb_agg(jsonb_build_object('resource_id', agg.resource_id, 'qty', agg.qty)),
+        '[]'::jsonb
+      )
+      INTO v_restore
+      FROM (
+        SELECT eb.resource_id, SUM(eb.quantity)::INT AS qty
+        FROM public.equipment_borrowers eb
+        WHERE eb.reservation_id = p_reservation_id
+          AND eb.status IN ('BORROWED', 'RETURN_PENDING')
+          AND eb.resource_id IS NOT NULL
+          AND eb.quantity > 0
+        GROUP BY eb.resource_id
+        ORDER BY eb.resource_id
+      ) AS agg;
+
+      DELETE FROM public.equipment_borrowers
+      WHERE reservation_id = p_reservation_id
+        AND status IN ('BORROWED', 'RETURN_PENDING');
+    ELSE
+      SELECT COALESCE(
+        jsonb_agg(jsonb_build_object('resource_id', agg.resource_id, 'qty', agg.qty)),
+        '[]'::jsonb
+      )
+      INTO v_restore
+      FROM (
+        SELECT rr.resource_id, SUM(rr.quantity)::INT AS qty
+        FROM public.requested_resources rr
+        WHERE rr.reservation_id = p_reservation_id
+          AND rr.resource_id IS NOT NULL
+          AND rr.quantity > 0
+        GROUP BY rr.resource_id
+        ORDER BY rr.resource_id
+      ) AS agg;
+    END IF;
   END IF;
 
   DELETE FROM public.reservations
@@ -1554,12 +1647,18 @@ CREATE TABLE IF NOT EXISTS public.equipment_borrowers (
   created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
   return_proof_image TEXT,
   return_submitted_at TIMESTAMPTZ,
-  return_notes TEXT
+  return_notes TEXT,
+  reservation_id TEXT REFERENCES public.reservations(id) ON DELETE SET NULL,
+  reservation_code TEXT,
+  event_name TEXT
 );
 
 ALTER TABLE public.equipment_borrowers ADD COLUMN IF NOT EXISTS return_proof_image TEXT;
 ALTER TABLE public.equipment_borrowers ADD COLUMN IF NOT EXISTS return_submitted_at TIMESTAMPTZ;
 ALTER TABLE public.equipment_borrowers ADD COLUMN IF NOT EXISTS return_notes TEXT;
+ALTER TABLE public.equipment_borrowers ADD COLUMN IF NOT EXISTS reservation_id TEXT REFERENCES public.reservations(id) ON DELETE SET NULL;
+ALTER TABLE public.equipment_borrowers ADD COLUMN IF NOT EXISTS reservation_code TEXT;
+ALTER TABLE public.equipment_borrowers ADD COLUMN IF NOT EXISTS event_name TEXT;
 ALTER TABLE public.equipment_borrowers DROP CONSTRAINT IF EXISTS equipment_borrowers_status_check;
 ALTER TABLE public.equipment_borrowers ADD CONSTRAINT equipment_borrowers_status_check
   CHECK (status IN ('PENDING', 'BORROWED', 'RETURN_PENDING', 'RETURNED', 'REJECTED'));
@@ -1585,6 +1684,60 @@ CREATE INDEX IF NOT EXISTS idx_equipment_borrowers_resource_id
 CREATE INDEX IF NOT EXISTS idx_equipment_borrowers_has_proof
   ON public.equipment_borrowers (created_at DESC)
   WHERE return_proof_image IS NOT NULL;
+CREATE INDEX IF NOT EXISTS idx_equipment_borrowers_reservation_id
+  ON public.equipment_borrowers (reservation_id)
+  WHERE reservation_id IS NOT NULL;
+CREATE UNIQUE INDEX IF NOT EXISTS idx_equipment_borrowers_res_resource
+  ON public.equipment_borrowers (reservation_id, resource_id)
+  WHERE reservation_id IS NOT NULL AND resource_id IS NOT NULL;
+
+INSERT INTO public.equipment_borrowers (
+  id, borrow_code, user_id, borrower_name, borrower_type, borrower_id_number,
+  department, resource_id, resource_name, quantity, purpose, borrow_date,
+  due_date, status, approved_by, borrowed_at, notes,
+  reservation_id, reservation_code, event_name
+)
+SELECT
+  'eb-' || replace(pg_catalog.gen_random_uuid()::TEXT, '-', ''),
+  r.reservation_code || '-' || upper(substr(md5(r.id || ':' || rr.resource_id), 1, 6)),
+  r.user_id,
+  COALESCE(p.name, 'Campus Requester'),
+  CASE
+    WHEN p.role = 'FACULTY' THEN 'FACULTY'
+    WHEN p.role = 'ADMINISTRATOR' THEN 'STAFF'
+    ELSE 'STUDENT'
+  END,
+  COALESCE(p.student_or_employee_id, ''),
+  COALESCE(p.department, ''),
+  inv.id,
+  inv.name,
+  SUM(rr.quantity)::INT,
+  'Event: ' || r.event_name || ' (' || f.name || ')',
+  r.date,
+  r.date,
+  'BORROWED',
+  r.reviewed_by,
+  COALESCE(r.reviewed_at, r.submitted_at),
+  'Linked to approved reservation ' || r.reservation_code,
+  r.id,
+  r.reservation_code,
+  r.event_name
+FROM public.reservations r
+JOIN public.facilities f ON f.id = r.facility_id
+JOIN public.requested_resources rr ON rr.reservation_id = r.id
+JOIN public.resources inv ON inv.id = rr.resource_id
+LEFT JOIN public.profiles p ON p.id = r.user_id
+WHERE r.status = 'APPROVED'
+  AND rr.resource_id IS NOT NULL
+  AND rr.quantity > 0
+GROUP BY
+  r.id, r.reservation_code, r.event_name, r.user_id,
+  r.date, r.reviewed_by, r.reviewed_at, r.submitted_at,
+  f.name, p.name, p.role, p.department, p.student_or_employee_id,
+  inv.id, inv.name, rr.resource_id
+ON CONFLICT (reservation_id, resource_id)
+  WHERE reservation_id IS NOT NULL AND resource_id IS NOT NULL
+DO NOTHING;
 
 GRANT SELECT, INSERT, UPDATE, DELETE ON public.equipment_borrowers TO authenticated;
 ALTER TABLE public.equipment_borrowers ENABLE ROW LEVEL SECURITY;
@@ -1620,6 +1773,7 @@ CREATE POLICY "Borrowers or admins delete equipment loans"
     OR ((SELECT auth.uid()) = user_id AND status = 'PENDING' AND (SELECT public.is_active_user()))
   );
 
+DROP FUNCTION IF EXISTS public.get_equipment_borrowers();
 CREATE OR REPLACE FUNCTION public.get_equipment_borrowers()
 RETURNS TABLE (
   id TEXT,
@@ -1643,7 +1797,10 @@ RETURNS TABLE (
   created_at TIMESTAMPTZ,
   has_return_proof BOOLEAN,
   return_submitted_at TIMESTAMPTZ,
-  return_notes TEXT
+  return_notes TEXT,
+  reservation_id TEXT,
+  reservation_code TEXT,
+  event_name TEXT
 )
 LANGUAGE sql
 STABLE
@@ -1656,12 +1813,14 @@ AS $$
     b.quantity, b.purpose, b.borrow_date, b.due_date, b.status,
     b.approved_by, b.borrowed_at, b.returned_at, b.notes, b.created_at,
     (b.return_proof_image IS NOT NULL) AS has_return_proof,
-    b.return_submitted_at, b.return_notes
+    b.return_submitted_at, b.return_notes,
+    b.reservation_id, b.reservation_code, b.event_name
   FROM public.equipment_borrowers b
   ORDER BY b.created_at DESC
   LIMIT 300;
 $$;
 
+DROP FUNCTION IF EXISTS public.create_equipment_borrow_tx(TEXT, TEXT, TEXT, TEXT, TEXT, TEXT, TEXT, INT, TEXT, DATE, DATE, TEXT);
 CREATE OR REPLACE FUNCTION public.create_equipment_borrow_tx(
   p_id TEXT,
   p_borrow_code TEXT,
@@ -1698,7 +1857,10 @@ RETURNS TABLE (
   created_at TIMESTAMPTZ,
   has_return_proof BOOLEAN,
   return_submitted_at TIMESTAMPTZ,
-  return_notes TEXT
+  return_notes TEXT,
+  reservation_id TEXT,
+  reservation_code TEXT,
+  event_name TEXT
 )
 LANGUAGE plpgsql
 SECURITY INVOKER
@@ -1809,8 +1971,25 @@ BEGIN
     ins.quantity, ins.purpose, ins.borrow_date, ins.due_date, ins.status,
     ins.approved_by, ins.borrowed_at, ins.returned_at, ins.notes, ins.created_at,
     (ins.return_proof_image IS NOT NULL) AS has_return_proof,
-    ins.return_submitted_at, ins.return_notes
+    ins.return_submitted_at, ins.return_notes,
+    ins.reservation_id, ins.reservation_code, ins.event_name
   FROM ins;
+
+  IF NOT v_is_admin THEN
+    INSERT INTO public.notifications (
+      id, user_id, target_role, title, message, type, timestamp, read, reservation_id
+    ) VALUES (
+      'notif-' || replace(pg_catalog.gen_random_uuid()::TEXT, '-', ''),
+      NULL,
+      'ADMINISTRATOR',
+      'New Equipment Borrow Request: ' || v_res.name,
+      v_actor.name || ' (' || v_actor.role || ') requested ' || p_quantity::TEXT || 'x ' || v_res.name || ' (due ' || p_due_date::TEXT || ').',
+      'BORROW_REQUESTED',
+      now(),
+      false,
+      NULL
+    );
+  END IF;
 END;
 $$;
 
@@ -1886,12 +2065,15 @@ SET search_path = ''
 AS $$
 DECLARE
   v_uid UUID := (SELECT auth.uid());
+  v_actor RECORD;
   v_row public.equipment_borrowers%ROWTYPE;
   v_img TEXT := BTRIM(COALESCE(p_return_proof_image, ''));
 BEGIN
   IF v_uid IS NULL OR NOT public.is_active_user() THEN
     RAISE EXCEPTION 'FORBIDDEN: Active authenticated account required.';
   END IF;
+
+  SELECT name INTO v_actor FROM public.profiles WHERE id = v_uid;
 
   SELECT * INTO v_row FROM public.equipment_borrowers WHERE id = p_borrow_id FOR UPDATE;
   IF NOT FOUND THEN
@@ -1916,6 +2098,22 @@ BEGIN
       return_submitted_at = now(),
       return_notes = NULLIF(BTRIM(COALESCE(p_return_notes, '')), '')
   WHERE id = p_borrow_id;
+
+  IF NOT public.is_admin() THEN
+    INSERT INTO public.notifications (
+      id, user_id, target_role, title, message, type, timestamp, read, reservation_id
+    ) VALUES (
+      'notif-' || replace(pg_catalog.gen_random_uuid()::TEXT, '-', ''),
+      NULL,
+      'ADMINISTRATOR',
+      'Return Photo Submitted: ' || v_row.resource_name,
+      COALESCE(v_actor.name, v_row.borrower_name) || ' uploaded return photo proof for ' || v_row.quantity::TEXT || 'x ' || v_row.resource_name || ' (' || v_row.borrow_code || ').',
+      'BORROW_RETURN_SUBMITTED',
+      now(),
+      false,
+      NULL
+    );
+  END IF;
 END;
 $$;
 

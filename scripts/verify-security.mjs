@@ -56,6 +56,15 @@ async function main() {
       .from("notification_reads")
       .select("notification_id, dismissed")
       .eq("user_id", stuId);
+    const notifSpoofAttempt = await stu.from("notifications").insert({
+      id: `audit-notif-spoof-${Date.now()}`,
+      user_id: stuId,
+      target_role: "STUDENT",
+      title: "Spoof",
+      message: "Unauthorized",
+      type: "BORROW_RETURN_SUBMITTED",
+      read: false,
+    });
 
     let leadTimeStatus = "SKIPPED (no SUPABASE_SERVICE_ROLE_KEY for guaranteed cleanup)";
     if (svc) {
@@ -94,6 +103,7 @@ async function main() {
       student_role_escalation_blocked: Boolean(privAttempt.error),
       student_approval_logs_count: stuLogs.data?.length ?? 0,
       notification_reads_dismissed_ready: !stuReadsDismissed.error,
+      student_notif_spoof_blocked: Boolean(notifSpoofAttempt.error),
       student_lead_time_trigger: leadTimeStatus,
     };
 
@@ -107,6 +117,7 @@ async function main() {
       report.student_sees_own_profile_only &&
       report.student_role_escalation_blocked &&
       report.notification_reads_dismissed_ready &&
+      report.student_notif_spoof_blocked &&
       report.student_lead_time_trigger.startsWith("PASS");
     if (!ok) {
       process.exitCode = 1;
